@@ -6,7 +6,6 @@ export {
   getFramework,
   resolveFramework,
   sourceExtensionsFor,
-  ALL_OUTPUT_DIRS,
   type ProjectSignals,
 } from './registry.js';
 export { BASE_SOURCE_EXTENSIONS, TEST_RUNNERS } from './types.js';
