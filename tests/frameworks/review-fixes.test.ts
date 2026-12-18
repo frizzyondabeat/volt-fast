@@ -83,9 +83,13 @@ describe('PostCSS patching', () => {
 
 describe('vitest.config extending a Vite config', () => {
   it('resolves a function-form Vite config before merging (mergeConfig rejects functions)', () => {
-    const content = vitestConfigExtendingVite({ viteConfigFile: 'vite.config.ts', body: '{ test: {} }' });
-    expect(content).toContain("import viteConfig from './vite.config';");
-    expect(content).toContain("typeof viteConfig === 'function' ? await viteConfig(env) : await viteConfig");
+    const ts = vitestConfigExtendingVite({ viteConfigFile: 'vite.config.ts', ts: true, body: '{ test: {} }' });
+    expect(ts).toContain("import viteConfig from './vite.config';");
+    expect(ts).toContain('async function resolveViteConfig(config: ViteUserConfigExport, env: ConfigEnv)');
+    expect(ts).toContain('mergeConfig(await resolveViteConfig(viteConfig, env), { test: {} })');
+    const js = vitestConfigExtendingVite({ viteConfigFile: 'vite.config.js', ts: false, body: '{ test: {} }' });
+    expect(js).toContain('async function resolveViteConfig(config, env)');
+    expect(js).not.toContain('type ');
   });
 
   it('the Vite React adapter extends a .cjs config too', async () => {

@@ -139,20 +139,35 @@ export async function patchPostcssForTailwind(
 
 /** A vitest.config that extends the project's Vite config. `mergeConfig`
  * rejects function configs (`defineConfig(({ mode }) => ...)`), so the
- * Vite config is resolved first, with Vitest's config environment. */
+ * Vite config is resolved first, with Vitest's config environment. The
+ * TypeScript variant types the resolver through `vitest/config`, so it
+ * passes strict type-checking (create-vue type-checks vitest.config). */
 export function vitestConfigExtendingVite(options: {
   viteConfigFile: string;
+  ts: boolean;
+  /** Other import lines. */
   imports?: string[];
+  /** Extra names to import from 'vitest/config'. */
+  vitestNames?: string[];
   body: string;
 }): string {
   const specifier = `./${options.viteConfigFile.replace(/\.(ts|mts)$/, '')}`;
-  return `${[...(options.imports ?? []), "import { defineConfig, mergeConfig } from 'vitest/config';", `import viteConfig from '${specifier}';`].join('\n')}
+  const names = [
+    ...(options.vitestNames ?? []),
+    'defineConfig',
+    'mergeConfig',
+    ...(options.ts ? ['type ConfigEnv', 'type ViteUserConfigExport'] : []),
+  ].join(', ');
+  const signature = options.ts ? '(config: ViteUserConfigExport, env: ConfigEnv)' : '(config, env)';
+  return `${[...(options.imports ?? []), `import { ${names} } from 'vitest/config';`, `import viteConfig from '${specifier}';`].join('\n')}
+
+// mergeConfig rejects a function config, so resolve the Vite config first.
+async function resolveViteConfig${signature} {
+  return typeof config === 'function' ? config(env) : config;
+}
 
 export default defineConfig(async (env) =>
-  mergeConfig(
-    typeof viteConfig === 'function' ? await viteConfig(env) : await viteConfig,
-    ${options.body.trim().replace(/\n/g, '\n    ')},
-  ),
+  mergeConfig(await resolveViteConfig(viteConfig, env), ${options.body.trim().replace(/\n/g, '\n  ')}),
 );
 `;
 }

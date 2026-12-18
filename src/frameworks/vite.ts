@@ -27,6 +27,7 @@ async function viteVitest(
   const configContent = viteConfigFile
     ? vitestConfigExtendingVite({
         viteConfigFile,
+        ts: hasTs,
         body: `{
   test: {
     environment: 'jsdom',
