@@ -129,7 +129,7 @@ Scaffolds a test runner into an existing project, following the official framewo
 
 - `projectdir` is optional — if omitted, the CLI prompts for the target directory
 - Auto-detects your framework (see [supported frameworks](docs/frameworks.md); falls back to a generic Node setup)
-- Prompts you to choose Vitest, Jest, or Cypress (or pass `--runner`; `--yes` defaults to Vitest)
+- Prompts you to choose Vitest, Jest, or Cypress (or pass `--runner`; `--yes` uses the framework's recommended runner, Vitest everywhere today). Only runners the framework supports are offered; e.g. Astro has no Jest setup, so `--runner jest` exits `2`
 - `--check` reports whether a test runner is installed, configured, and wired to a `test` script
 - Aborts without overwriting if a runner config already exists
 
@@ -141,6 +141,8 @@ Scaffolds a test runner into an existing project, following the official framewo
 | Next.js   | Jest    | `jest.config.ts` + `jest.setup.ts` |
 | Vite      | Vitest  | `vitest.config.ts`          |
 | Vite      | Jest    | `jest.config.ts` + `jest.setup.ts` |
+| Astro     | Vitest  | `vitest.config.mts` (Astro's `getViteConfig`) |
+| Astro     | Cypress | `cypress.config.ts` (E2E against `localhost:4321`) |
 | Generic   | Vitest  | `vitest.config.ts`          |
 | Generic   | Jest    | `jest.config.ts` + `jest.setup.ts` |
 
@@ -160,11 +162,13 @@ In all cases it also writes `__tests__/example.test.tsx` and adds `test` / `test
 Scans a project's source files, renames any that don't match a chosen naming convention, and rewrites the imports/requires elsewhere in the codebase that reference them — so the project still builds after the rename.
 
 - `projectdir` is optional — if omitted, the CLI prompts for the target directory
-- Scans `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss` files by default (override with `--include`)
+- Scans `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss` files by default, plus your framework's component files (`.astro`, ...); override with `--include`
+- Never renames files whose name the framework depends on: routes (Next.js `pages/`, Astro `src/pages/`), special files (`page.tsx`, `layout.tsx`, `middleware.ts`, ...) and dynamic `[param]` files. See [supported frameworks](docs/frameworks.md)
 - Respects the target project's `.gitignore` (including nested ones), plus always skips `node_modules` and `.git`
 - Renames + rewrites relative imports, barrel re-exports, dynamic `import()`, and `require()` calls via [ts-morph](https://ts-morph.com)
 - Files with colliding target names (e.g. `MyComponent.tsx` and `my-component.tsx` both resolving to `my-component.tsx`) are reported and skipped, never partially renamed
 - `.css`/`.scss` files are renamed and their referencing `import './old-name.css'` specifiers are rewritten too
+- Imports inside component files (`.astro` frontmatter and scripts, `<style>` `@import`s) are rewritten as well, since TypeScript cannot parse those files
 
 **Flow:**
 

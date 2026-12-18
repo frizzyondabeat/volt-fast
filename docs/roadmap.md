@@ -54,7 +54,7 @@ Volt Fast is being extended beyond Next.js and Vite, one framework adapter per p
 | Phase | Scope | Status |
 |-------|-------|--------|
 | 1 | Framework adapter registry; Next.js, Vite (React), and generic moved onto it | ✅ |
-| 2 | Astro | ⬜ |
+| 2 | Astro | ✅ |
 | 3 | Vue and Nuxt | ⬜ |
 | 4 | Svelte and SvelteKit | ⬜ |
 | 5 | Angular | ⬜ |
