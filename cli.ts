@@ -790,7 +790,7 @@ Continue?`,
         }
         if (huskySettings?.runTestsOnCommit && huskySettings.testRunner) {
           // Add the full set of test scripts (test, test:run/test:watch, test:coverage)
-          Object.assign(scriptsToEnsure, testScripts(huskySettings.testRunner));
+          Object.assign(scriptsToEnsure, testScripts(huskySettings.testRunner, framework.id));
         }
         if (Object.keys(scriptsToEnsure).length > 0 && !dryRun) {
           await ensurePackageScripts(resolvedDir, scriptsToEnsure);
@@ -1028,7 +1028,7 @@ const testCommand = new Command('test')
 
       // --- Show what will be installed ---
       const deps = calculateTestDependencies(framework, runner, hasTs);
-      const scripts = testScripts(runner);
+      const scripts = testScripts(runner, framework);
 
       consola.info(
         boxen(

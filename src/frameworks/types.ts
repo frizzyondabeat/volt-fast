@@ -58,6 +58,9 @@ export type TestIntegration = {
   dependencies: (runner: TestRunner, hasTs: boolean) => string[];
   /** Config and example files for `runner`. */
   files: (runner: TestRunner, hasTs: boolean, projectDir: string) => Promise<FileEntry[]>;
+  /** package.json scripts for `runner`, when the framework runs tests through
+   * its own CLI. Defaults to the runner's own commands. */
+  scripts?: (runner: TestRunner) => Record<string, string> | undefined;
 };
 
 export type FrameworkAdapter = {
