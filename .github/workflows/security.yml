@@ -3,9 +3,17 @@ name: Reusable security scan
 on:
   workflow_call:
 
+env:
+  # Pinned so every run scans with the same tools, and so the binaries can be
+  # cached. Bump deliberately: https://github.com/anchore/syft/releases,
+  # https://github.com/anchore/grype/releases
+  SYFT_VERSION: 1.58.0
+  GRYPE_VERSION: 0.124.0
+
 jobs:
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
@@ -25,31 +33,80 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Clear stale Grype DB cache
-        run: rm -rf ~/.cache/grype
+      # The binaries are cached per version, so most runs never download them.
+      - name: Restore Syft and Grype
+        id: tools-cache
+        uses: actions/cache@v4
+        with:
+          # Outside the checkout, so Syft does not catalog the tools themselves.
+          path: ~/.security-tools
+          key: security-tools-syft-${{ env.SYFT_VERSION }}-grype-${{ env.GRYPE_VERSION }}
 
-      - name: Install Syft
+      # Downloads the pinned release archives directly, with retries and
+      # timeouts (a stalled connection used to hang for 5 minutes and fail
+      # the job), and verifies them against the published checksums.
+      - name: Install Syft and Grype
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 5
         run: |
-          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+          set -euo pipefail
+          TOOLS_DIR="$HOME/.security-tools"
+          mkdir -p "$TOOLS_DIR"
+          fetch() {
+            curl --fail --silent --show-error --location \
+              --retry 5 --retry-all-errors --retry-delay 5 \
+              --connect-timeout 20 --max-time 120 \
+              -o "$2" "$1"
+          }
+          install_tool() {
+            local name=$1 version=$2
+            local base="https://github.com/anchore/${name}/releases/download/v${version}"
+            local archive="${name}_${version}_linux_amd64.tar.gz"
+            local work
+            work=$(mktemp -d)
+            fetch "${base}/${archive}" "${work}/${archive}"
+            fetch "${base}/${name}_${version}_checksums.txt" "${work}/checksums.txt"
+            (cd "$work" && grep " ${archive}\$" checksums.txt | sha256sum --check --strict)
+            tar -xzf "${work}/${archive}" -C "$TOOLS_DIR" "$name"
+          }
+          install_tool syft "$SYFT_VERSION"
+          install_tool grype "$GRYPE_VERSION"
+
+      - name: Add tools to PATH
+        run: |
+          echo "$HOME/.security-tools" >> "$GITHUB_PATH"
 
       - name: Generate SBOM
         run: |
           syft . -o cyclonedx-json > sbom.json
 
-      - name: Install Grype
+      # Always scan against a fresh vulnerability database. Retried, since the
+      # download can stall like the binary downloads did.
+      - name: Update Grype vulnerability database
+        timeout-minutes: 8
         run: |
-          curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sh -s -- -b /usr/local/bin
+          rm -rf ~/.cache/grype
+          for attempt in 1 2 3 4; do
+            if timeout 120 grype db update; then exit 0; fi
+            echo "Grype DB update failed (attempt ${attempt}), retrying in $((attempt * 10))s..."
+            sleep $((attempt * 10))
+          done
+          echo "Could not download the Grype vulnerability database."
+          exit 1
 
       - name: Scan for vulnerabilities with Grype
         id: grype
         continue-on-error: true
+        env:
+          # The database was just updated above; don't fetch it again.
+          GRYPE_DB_AUTO_UPDATE: 'false'
         run: |
           grype sbom:sbom.json -o sarif > results.sarif
           grype sbom:sbom.json --fail-on high
 
       - name: Upload SARIF to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v4
-        if: always()
+        if: always() && hashFiles('results.sarif') != ''
         with:
           sarif_file: ./results.sarif
 

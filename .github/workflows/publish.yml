@@ -98,4 +98,17 @@ jobs:
         # Publisher on the package's npmjs.com settings. If NODE_AUTH_TOKEN
         # were set here, npm would use classic token auth instead and skip
         # the OIDC exchange entirely.
-        run: npm publish --access public --provenance
+        #
+        # A prerelease version (2.0.0-beta.0) is published under its own
+        # dist-tag (beta), so `npm install` keeps resolving to the latest
+        # stable release until the prerelease is promoted.
+        run: |
+          VERSION="${{ steps.gate.outputs.version }}"
+          if [[ "$VERSION" == *-* ]]; then
+            PRERELEASE="${VERSION#*-}"
+            TAG="${PRERELEASE%%.*}"
+          else
+            TAG="latest"
+          fi
+          echo "Publishing $VERSION with dist-tag $TAG"
+          npm publish --access public --provenance --tag "$TAG"
