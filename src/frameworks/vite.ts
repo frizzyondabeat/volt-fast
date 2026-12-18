@@ -202,7 +202,9 @@ describe('ExampleComponent', () => {
 export const vite: FrameworkAdapter = {
   id: 'vite',
   name: 'Vite (React)',
-  detect: { configFiles: VITE_CONFIGS, dependencies: ['vite'] },
+  // Only Vite + React: other Vite projects (Qwik, Lit, Preact, vanilla) get
+  // the framework-neutral `vite-generic` adapter.
+  detect: { configFiles: VITE_CONFIGS, dependencies: ['vite'], requiresDependency: ['react'] },
   usesVite: true,
   ui: 'react',
   sourceExtensions: [],

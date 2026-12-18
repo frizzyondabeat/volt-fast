@@ -49,9 +49,14 @@ describe('detectFramework', () => {
     );
   });
 
-  it('detects Vite from vite.config or the vite dependency', () => {
-    expect(detectFramework(signals(['vite.config.mts'])).id).toBe('vite');
-    expect(detectFramework(signals([], { vite: '^8' })).id).toBe('vite');
+  it('detects Vite + React from vite.config or the vite dependency, with react', () => {
+    expect(detectFramework(signals(['vite.config.mts'], { react: '^19' })).id).toBe('vite');
+    expect(detectFramework(signals([], { vite: '^8', react: '^19' })).id).toBe('vite');
+  });
+
+  it('treats a Vite project without react as vite-generic, not React', () => {
+    expect(detectFramework(signals(['vite.config.mts'])).id).toBe('vite-generic');
+    expect(detectFramework(signals([], { vite: '^8' })).id).toBe('vite-generic');
   });
 
   it('falls back to generic', () => {
@@ -72,7 +77,8 @@ describe('registry lookups', () => {
 
   it('resolveFramework reads the framework token from a detected-tools list', () => {
     expect(resolveFramework(['typescript', 'nextjs']).id).toBe('nextjs');
-    expect(resolveFramework(['vite', 'typescript']).id).toBe('vite');
+    expect(resolveFramework(['vite', 'typescript', 'react']).id).toBe('vite');
+    expect(resolveFramework(['vite', 'typescript']).id).toBe('vite-generic');
     expect(resolveFramework(['typescript', 'tailwind'])).toBe(generic);
   });
 });
@@ -211,8 +217,13 @@ describe('detectProject', () => {
   });
 
   it('adds the vite token for Vite-based frameworks', async () => {
-    const dir = makeProject({ 'package.json': '{}', 'vite.config.ts': 'export default {}' });
-    expect((await detectProject(dir)).tools).toEqual(['vite']);
+    const dir = makeProject({
+      'package.json': '{"dependencies":{"react":"^19"}}',
+      'vite.config.ts': 'export default {}',
+    });
+    expect((await detectProject(dir)).tools).toEqual(['vite', 'react']);
+    const plain = makeProject({ 'package.json': '{}', 'vite.config.ts': 'export default {}' });
+    expect((await detectProject(plain)).tools).toEqual(['vite-generic', 'vite']);
   });
 
   it('returns generic with no tokens for a missing directory', async () => {

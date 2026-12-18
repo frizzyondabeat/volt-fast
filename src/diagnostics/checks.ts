@@ -72,7 +72,11 @@ export const checkFramework: Check = async (ctx) => {
       fix: `Add ${dep} as a dependency.`,
     });
   } else {
-    findings.push({ code: 'FRAMEWORK_DETECTED', severity: 'pass', message: `${framework.name} detected` });
+    findings.push({
+      code: 'FRAMEWORK_DETECTED',
+      severity: 'pass',
+      message: framework.note ? `${framework.name} detected. ${framework.note}` : `${framework.name} detected`,
+    });
   }
   return { findings, details: { framework: framework.id, frameworks: [framework.name] } };
 };

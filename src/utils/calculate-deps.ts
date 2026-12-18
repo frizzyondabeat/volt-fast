@@ -31,7 +31,9 @@ export function calculateDependencies(
       // crashes at lint-time on eslint@10 (removed `context.getFilename()`).
       // Bump this once eslint-plugin-react ships v10 support.
       'eslint@^9',
-      '@eslint/js',
+      // Same major as eslint: @eslint/js@10 requires eslint@^10, and npm
+      // refuses the install (ERESOLVE) when the two disagree.
+      '@eslint/js@^9',
       ...contribution.packages,
       'eslint-plugin-check-file'
     );

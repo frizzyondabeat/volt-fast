@@ -2,6 +2,20 @@
 
 All notable changes to Volt Fast. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2.0.0-beta.1
+
+### Fixed
+
+- **Vite projects that are not React** (Qwik, Lit, Preact, vanilla TypeScript) were treated as Vite + React: `setup` installed React lint rules, `test` added React Testing Library, and shadcn/ui was offered. They are now detected as *Vite (no React)* and get only what applies to every Vite project. See [frameworks Volt Fast does not know](docs/frameworks.md#frameworks-volt-fast-does-not-know).
+- **`setup --tools eslint` failed on fresh npm projects.** `@eslint/js` was installed unpinned, resolved to 10.x, which requires ESLint 10, and npm refused the install (`ERESOLVE`). It is now pinned to `^9` like `eslint`.
+- **Tailwind in a Vite project without `vite.config`** (Vite's vanilla and Lit templates) needed a manual step; `setup` now creates `vite.config` with the plugin, as Tailwind's guide does. A config with no `plugins` option gets one.
+- **Tailwind went into a new stylesheet nothing imports** when the app's entry stylesheet had another name (Qwik's `src/global.css`). For frameworks Volt Fast does not know, the common names are checked first.
+- **Projects with no recognized framework** were offered shadcn/ui without React, and Tailwind was added without any build integration, silently. shadcn/ui now needs `react`, and `setup` warns which Tailwind integration to add.
+
+### Changed
+
+- The `vite` framework id now means Vite + React only. Non-React Vite projects report `vite-generic` (in `doctor --json` and the MCP `detect_project` and `plan_test_setup` tools).
+
 ## 2.0.0-beta.0
 
 A beta of 2.0.0, published under the npm `beta` tag: install it with `npm install -D @frizzyondabeat/volt-fast@beta`. `npm install` without a tag still gets 1.3.0 until 2.0.0 is released. It is a major version because of the breaking changes below.

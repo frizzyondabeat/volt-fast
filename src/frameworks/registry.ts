@@ -9,12 +9,14 @@ import { BASE_SOURCE_EXTENSIONS } from './types.js';
 import { reactRouter } from './react-router.js';
 import { solid, solidstart } from './solid.js';
 import { svelte, sveltekit } from './svelte.js';
+import { viteGeneric } from './vite-generic.js';
 import { vite } from './vite.js';
 import { vue } from './vue.js';
 
 /** Known frameworks, most specific first: meta-frameworks before the UI
  * library they build on (a Nuxt project also depends on `vue`), and plain
- * Vite last because almost everything else also uses Vite. */
+ * Vite last because almost everything else also uses Vite: Vite + React
+ * first, then any other Vite project. */
 export const FRAMEWORKS: readonly FrameworkAdapter[] = [
   nextjs,
   angular,
@@ -27,6 +29,7 @@ export const FRAMEWORKS: readonly FrameworkAdapter[] = [
   svelte,
   solid,
   vite,
+  viteGeneric,
 ];
 
 /** Fallback when no framework matches. With no known framework, it protects
@@ -53,11 +56,13 @@ export type ProjectSignals = {
 /** Pure: the framework a project uses, judged from its root files and
  * declared dependencies. Returns `generic` when nothing matches. */
 export function detectFramework(signals: ProjectSignals): FrameworkAdapter {
+  const hasDep = (dep: string) => dep in signals.dependencies;
   return (
     FRAMEWORKS.find(
       (fw) =>
-        fw.detect.configFiles.some((file) => signals.rootEntries.has(file)) ||
-        fw.detect.dependencies.some((dep) => dep in signals.dependencies)
+        (fw.detect.configFiles.some((file) => signals.rootEntries.has(file)) ||
+          fw.detect.dependencies.some(hasDep)) &&
+        (!fw.detect.requiresDependency || fw.detect.requiresDependency.some(hasDep))
     ) ?? generic
   );
 }
@@ -73,15 +78,30 @@ export function getFramework(id: string): FrameworkAdapter {
 }
 
 /** The framework named in a detected-tools list (as `detectProjectTools`
- * returns, or as an MCP client passes it), `generic` when none is. */
+ * returns, or as an MCP client passes it), `generic` when none is. Tokens
+ * stand in for dependencies, so `['vite']` without `react` is a non-React
+ * Vite project. */
 export function resolveFramework(detectedTools: readonly string[]): FrameworkAdapter {
-  return FRAMEWORKS.find((fw) => detectedTools.includes(fw.id)) ?? generic;
+  const tokens = new Set(detectedTools);
+  const named = FRAMEWORKS.find(
+    (fw) =>
+      tokens.has(fw.id) &&
+      (!fw.detect.requiresDependency || fw.detect.requiresDependency.some((dep) => tokens.has(dep)))
+  );
+  if (named) return named;
+  return tokens.has('vite') ? viteGeneric : generic;
 }
 
 /** File extensions `fix-filenames` and `doctor` scan by default for this
  * framework: the shared ts/tsx/js/jsx/css/scss plus its component files. */
 export function sourceExtensionsFor(framework: FrameworkAdapter): string[] {
   return [...new Set([...BASE_SOURCE_EXTENSIONS, ...framework.sourceExtensions])];
+}
+
+/** Whether shadcn/ui can be set up: the framework supports it and, where it
+ * needs React (an unrecognized framework), the project has `react`. */
+export function shadcnSupported(framework: FrameworkAdapter, detectedTools: readonly string[]): boolean {
+  return framework.shadcn.supported && (!framework.shadcn.requiresReact || detectedTools.includes('react'));
 }
 
 /** Throws a UsageError when `framework` has no setup for `runner`. */

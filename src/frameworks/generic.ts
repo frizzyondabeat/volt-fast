@@ -2,7 +2,7 @@
  * Fallback adapter for projects with no recognized framework: plain Vitest,
  * Jest, or Cypress E2E, no framework-specific lint rules.
  */
-import { noEslint, reactEslint } from './shared.js';
+import { COMMON_CSS_ENTRIES, noEslint, reactEslint } from './shared.js';
 import type { FileEntry, FrameworkAdapter } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -129,7 +129,12 @@ export const generic: FrameworkAdapter = {
   // framework's special files rather than risk breaking one.
   isProtectedFile: () => false,
   protectedGlobs: [],
-  tailwind: { cssCandidates: ['./src/styles.css'], packages: [] },
+  // Reuse the app's own entry stylesheet when it has one; styles.css is
+  // created otherwise.
+  tailwind: {
+    cssCandidates: ['./src/styles.css', ...COMMON_CSS_ENTRIES.filter((file) => file !== './src/styles.css')],
+    packages: [],
+  },
   // An unrecognized React setup (CRA, Gatsby, custom webpack) still gets
   // the React rules.
   eslint: ({ hasReact }) => (hasReact ? reactEslint() : noEslint()),
@@ -144,6 +149,7 @@ export const generic: FrameworkAdapter = {
     files: (runner, hasTs) =>
       runner === 'vitest' ? genericVitest(hasTs) : runner === 'cypress' ? genericCypress(hasTs) : genericJest(hasTs),
   },
-  // Unknown framework: let shadcn's own init decide whether it can help.
-  shadcn: { supported: true },
+  // Unknown framework: shadcn/ui is React-only, so offer it only to a React
+  // project (CRA, Gatsby, custom webpack) and let its own init decide.
+  shadcn: { supported: true, requiresReact: true },
 };
