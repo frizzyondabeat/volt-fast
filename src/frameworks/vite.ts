@@ -214,6 +214,7 @@ export const vite: FrameworkAdapter = {
   },
   eslint: reactEslint,
   test: {
+    runners: ['vitest', 'jest', 'cypress'],
     dependencies: (runner, hasTs) => {
       if (runner === 'cypress') return ['cypress'];
       if (runner === 'vitest') {

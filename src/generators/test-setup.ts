@@ -5,7 +5,7 @@
  */
 
 import consola from 'consola';
-import { getFramework } from '../frameworks/index.js';
+import { assertRunnerSupported, getFramework } from '../frameworks/index.js';
 import { findExistingConfig } from '../utils/find-config.js';
 import type { TestFramework, TestRunner } from '../utils/test-deps.js';
 
@@ -69,6 +69,7 @@ export async function generateTestConfig(
 ): Promise<[string, string][]> {
   const { framework, runner, hasTs, projectDir } = options;
   const adapter = getFramework(framework);
+  assertRunnerSupported(adapter, runner);
   if (await guardExistingConfig(projectDir, runner)) return [];
   return adapter.test.files(runner, hasTs, projectDir);
 }

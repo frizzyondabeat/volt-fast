@@ -4,6 +4,7 @@ import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runDoctor } from '../../src/diagnostics/doctor.js';
 import {
+  addImportLine,
   injectVitePlugin,
   patchPostcssForTailwind,
   patchViteConfigForTailwind,
@@ -107,5 +108,19 @@ describe('doctor: Tailwind integration', () => {
     });
     const report = await runDoctor(dir, {});
     expect(report.passed.map((f) => f.code)).toContain('TAILWIND_OK');
+  });
+});
+
+describe('addImportLine', () => {
+  it('goes after the last import', () => {
+    expect(addImportLine("import a from 'a';\nimport b from 'b';\n\nexport default {};", "import c from 'c';")).toBe(
+      "import a from 'a';\nimport b from 'b';\nimport c from 'c';\n\nexport default {};"
+    );
+  });
+
+  it('keeps leading directives such as // @ts-check first when there is no import', () => {
+    expect(addImportLine('// @ts-check\nexport default {};', "import c from 'c';")).toBe(
+      "// @ts-check\nimport c from 'c';\nexport default {};"
+    );
   });
 });

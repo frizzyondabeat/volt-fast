@@ -34,6 +34,9 @@ export async function generateTailwindConfig(
       results.push([cssPath, `${tailwindImport}\n\n${existingContent}`]);
     } else {
       results.push([cssPath, await formatCode(`${tailwindImport}\n`, 'css')]);
+      consola.info(
+        `${cssPath} will be created. Import it from your root layout or entry file so Tailwind's styles load.`
+      );
     }
   }
 

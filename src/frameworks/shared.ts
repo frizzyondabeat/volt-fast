@@ -23,6 +23,24 @@ export async function firstExisting(
   return null;
 }
 
+/** Inserts `line` after the last top-level single-line import, or after any
+ * leading comments (`// @ts-check` must stay first to take effect) when
+ * there is no import yet. */
+export function addImportLine(source: string, line: string): string {
+  const lines = source.split('\n');
+  let lastImport = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^import\s.+['"];?\s*$/.test(lines[i])) lastImport = i;
+  }
+  let at = lastImport + 1;
+  if (lastImport === -1) {
+    at = 0;
+    while (at < lines.length && /^\s*(\/\/.*)?$/.test(lines[at]) && lines[at].trim() !== '') at++;
+  }
+  lines.splice(at, 0, line);
+  return lines.join('\n');
+}
+
 /** Adds `import <name> from '<pkg>'` at the top of `source` unless the
  * package is already imported, and prepends `<call>` to the first
  * `plugins: [` array. Returns null when the config has no plugins array, so
@@ -36,7 +54,7 @@ export function injectVitePlugin(
   if (!/plugins\s*:\s*\[/.test(source)) return null;
   const withImport = source.includes(`'${pkg}'`) || source.includes(`"${pkg}"`)
     ? source
-    : `import ${importName} from '${pkg}';\n${source}`;
+    : addImportLine(source, `import ${importName} from '${pkg}';`);
   return withImport.replace(/plugins\s*:\s*\[/, `plugins: [${call}, `);
 }
 
@@ -96,6 +114,70 @@ export async function patchPostcssForTailwind(
     `Could not add @tailwindcss/postcss to ${existing} automatically — add it to the plugins list yourself.`
   );
   return [];
+}
+
+/** Adds a Vite plugin through a meta-framework config's `vite` key
+ * (`astro.config`, `nuxt.config`, `app.config` for SolidStart):
+ * `defineConfig({ vite: { plugins: [call] } })`. Returns null when the
+ * config's shape is not recognized. */
+export function injectNestedVitePlugin(
+  source: string,
+  importName: string,
+  pkg: string,
+  call: string,
+  defineFn = 'defineConfig'
+): string | null {
+  const withImport = (text: string): string =>
+    text.includes(`'${pkg}'`) || text.includes(`"${pkg}"`)
+      ? text
+      : addImportLine(text, `import ${importName} from '${pkg}';`);
+
+  // An existing `vite: { ... plugins: [` gets the plugin prepended.
+  const vitePlugins = /(vite\s*:\s*\{[^}]*?plugins\s*:\s*\[)/;
+  if (vitePlugins.test(source)) return withImport(source.replace(vitePlugins, `$1${call}, `));
+  // An existing `vite: {` without plugins gets a plugins array.
+  const viteKey = /(vite\s*:\s*\{)/;
+  if (viteKey.test(source)) return withImport(source.replace(viteKey, `$1 plugins: [${call}], `));
+  // Otherwise add a `vite` key as the first property of the config object.
+  const emptyConfig = new RegExp(`(${defineFn}\\(\\s*)\\{\\s*\\}`);
+  if (emptyConfig.test(source)) {
+    return withImport(source.replace(emptyConfig, `$1{\n  vite: {\n    plugins: [${call}],\n  },\n}`));
+  }
+  const configCall = new RegExp(`(${defineFn}\\(\\s*\\{)`);
+  if (configCall.test(source)) {
+    return withImport(source.replace(configCall, `$1\n  vite: {\n    plugins: [${call}],\n  },`));
+  }
+  return null;
+}
+
+/** Cypress E2E scaffold against a dev server at `baseUrl`. */
+export function cypressE2eFiles(hasTs: boolean, baseUrl: string): FileEntry[] {
+  const ext = hasTs ? 'ts' : 'js';
+  return [
+    [
+      `cypress.config.${ext}`,
+      `import { defineConfig } from 'cypress';
+
+export default defineConfig({
+  e2e: {
+    baseUrl: '${baseUrl}',
+  },
+});
+`,
+    ],
+    [`cypress/support/e2e.${ext}`, `// Runs before every E2E spec. Put global config and imports here.\n`],
+    [
+      `cypress/e2e/example.cy.${ext}`,
+      `describe('home page', () => {
+  it('loads', () => {
+    // Start the dev server first, then run \`cypress run\`.
+    cy.visit('/');
+    cy.get('body').should('be.visible');
+  });
+});
+`,
+    ],
+  ];
 }
 
 /** React rules shared by every React framework. */

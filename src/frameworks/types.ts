@@ -16,7 +16,7 @@ export type FileEntry = [string, string];
 
 /** The component library a framework renders with. Drives the shared ESLint
  * rules (React hooks rules only make sense for React, and so on). */
-export type UiLibrary = 'react' | null;
+export type UiLibrary = 'react' | 'vue' | 'svelte' | 'angular' | 'solid' | null;
 
 export type EslintContext = {
   hasTs: boolean;
@@ -47,6 +47,8 @@ export type TailwindIntegration = {
 };
 
 export type TestIntegration = {
+  /** Runners this framework supports, the recommended one first. */
+  runners: TestRunner[];
   /** Packages to install for `runner`. */
   dependencies: (runner: TestRunner, hasTs: boolean) => string[];
   /** Config and example files for `runner`. */
