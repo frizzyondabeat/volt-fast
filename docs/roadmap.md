@@ -57,7 +57,7 @@ Volt Fast is being extended beyond Next.js and Vite, one framework adapter per p
 | 2 | Astro | ✅ |
 | 3 | Vue and Nuxt | ✅ |
 | 4 | Svelte and SvelteKit | ✅ |
-| 5 | Angular | ⬜ |
+| 5 | Angular | ✅ |
 | 6 | React Router (and Remix), SolidJS and SolidStart | ⬜ |
 | 7 | Docs, release notes, version bump | ⬜ |
 

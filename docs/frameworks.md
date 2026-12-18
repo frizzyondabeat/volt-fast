@@ -8,6 +8,7 @@ Volt Fast detects the framework a project uses and adapts every command to it: w
 |-----------|-------------|----------------|------------------|--------------|-----------|
 | Next.js | `next.config.*` or the `next` dependency | `@tailwindcss/postcss` in `postcss.config.mjs` | React, React Hooks, `@next/eslint-plugin-next` (core web vitals) | Vitest, Jest (`next/jest`), Cypress E2E | ✅ |
 | Vite (React) | `vite.config.*` or the `vite` dependency | `@tailwindcss/vite` plugin in `vite.config` | React, React Hooks | Vitest, Jest, Cypress component testing | ✅ |
+| Angular | `angular.json` or the `@angular/core` dependency | `@tailwindcss/postcss` in `.postcssrc.json` (`src/styles.css` is already in `angular.json`) | `angular-eslint` (`tsRecommended` for `.ts`, `templateRecommended` + `templateAccessibility` for `.html`, inline templates processed) | Vitest through `ng test` (the `@angular/build:unit-test` builder; Karma projects are switched to it), Cypress E2E | ❌ (Spartan UI is a community project) |
 | Astro | `astro.config.*` or the `astro` dependency | `@tailwindcss/vite` under `vite.plugins` in `astro.config` | `eslint-plugin-astro` (+ React rules for React islands) | Vitest (`getViteConfig`), Cypress E2E | ✅ (React islands) |
 | Nuxt | `nuxt.config.*` or the `nuxt` dependency | `@tailwindcss/vite` under `vite.plugins` and the CSS entry in `css`, both in `nuxt.config` | `eslint-plugin-vue` (`flat/essential`), `no-undef` off for auto-imports, single-word page/layout names allowed | Vitest (`@nuxt/test-utils`, `environment: 'nuxt'`), Cypress E2E | ❌ (shadcn-vue is a community port) |
 | Vue | the `vue` dependency (Vite) | `@tailwindcss/vite` plugin in `vite.config` | `eslint-plugin-vue` (`flat/essential`, as `create-vue` uses), TypeScript parser for `<script lang="ts">` | Vitest (`@vue/test-utils`, jsdom), Cypress component testing | ❌ (shadcn-vue is a community port) |
@@ -22,6 +23,7 @@ More frameworks are being added; progress is tracked in [roadmap.md](roadmap.md#
 | Framework | Protected |
 |-----------|-----------|
 | Next.js | App Router special files (`page`, `layout`, `route`, `loading`, `error`, `not-found`, `template`, `default`, metadata files like `icon` and `opengraph-image`, ...), `middleware`/`proxy`, `instrumentation`, everything under `pages/` or `src/pages/` |
+| Angular | files `angular.json` references by path: `src/main.ts`, `src/main.server.ts`, `src/styles.*`, `src/index.html`, `src/polyfills.*`, `src/environments/*`, `server.ts` |
 | Astro | everything under `src/pages/` (file name = URL), `[param]` files anywhere, `src/middleware.*`, `src/env.d.ts`, `src/content.config.*`, `src/live.config.*`, `src/actions/index.*` |
 | Nuxt | everything under `pages/`, `layouts/`, `middleware/`, `plugins/` (with or without the Nuxt 4 `app/` prefix) and `server/`, `[param]` files, `app.vue`, `error.vue`, `app.config.*` |
 | Vue | nothing: Vue Router maps routes in code |
@@ -39,11 +41,13 @@ Alias imports are rewritten in every file, component or not. The aliases come fr
 - wildcard package.json `imports` (`"#lib/*": "./src/lib/*"`, which SvelteKit 3 uses)
 - the framework's built-in aliases: SvelteKit 2's `$lib`, and Nuxt's `~`/`@` (the source dir, `app/` in Nuxt 4) and `~~`/`@@` (the root)
 
+For Angular, component templates (`.html`) are scanned too. The `templateUrl`, `styleUrl` and `styleUrls` paths in `@Component` metadata are rewritten when the file they point to is renamed, since they are strings, not imports.
+
 An import Volt Fast cannot resolve, for example through an alias defined only in a bundler config, is listed for you to check by hand.
 
 ### Prettier
 
-`setup --tools prettier` adds the framework's official Prettier plugin, so its component files are formatted: `prettier-plugin-svelte` for Svelte and SvelteKit, `prettier-plugin-astro` for Astro. Vue files need no plugin. `prettier-plugin-tailwindcss` always stays last in the plugin list, as it requires.
+`setup --tools prettier` adds the framework's official Prettier plugin, so its component files are formatted: `prettier-plugin-svelte` for Svelte and SvelteKit, `prettier-plugin-astro` for Astro. Vue files need no plugin, and Angular templates use Prettier's built-in `angular` parser. `prettier-plugin-tailwindcss` always stays last in the plugin list, as it requires.
 
 When several frameworks match, the most specific wins: a meta-framework beats the UI library it builds on, and plain Vite is tried last because most frameworks also use Vite. A project matches no framework only when none of the config files or dependencies above is present; it then gets the generic setup, and `fix-filenames` protects every framework's special files to be safe.
 
@@ -68,7 +72,7 @@ Each framework is one adapter object in `src/frameworks/<id>.ts`, registered in 
 | `eslint(ctx)` | packages, imports, and config entries for a fresh `eslint.config.mjs` |
 | `prettier` | Prettier plugins and parser overrides for component files |
 | `importAliases` | built-in import aliases (beyond tsconfig `paths`), so renames can rewrite aliased imports |
-| `test` | runner packages and config/example templates |
+| `test` | runner packages, config/example templates, and package.json scripts when the framework runs tests through its own CLI (`ng test`) |
 | `shadcn.supported` | whether `setup --tools shadcn` is allowed |
 
 Detection reads the project root once: one directory listing and one `package.json` read, shared by every check.

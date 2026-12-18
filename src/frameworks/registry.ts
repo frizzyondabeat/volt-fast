@@ -1,4 +1,5 @@
 import { UsageError } from '../cli/errors.js';
+import { angular } from './angular.js';
 import { astro } from './astro.js';
 import { generic as genericBase } from './generic.js';
 import { nextjs } from './nextjs.js';
@@ -12,7 +13,7 @@ import { vue } from './vue.js';
 /** Known frameworks, most specific first: meta-frameworks before the UI
  * library they build on (a Nuxt project also depends on `vue`), and plain
  * Vite last because almost everything else also uses Vite. */
-export const FRAMEWORKS: readonly FrameworkAdapter[] = [nextjs, astro, nuxt, sveltekit, vue, svelte, vite];
+export const FRAMEWORKS: readonly FrameworkAdapter[] = [nextjs, angular, astro, nuxt, sveltekit, vue, svelte, vite];
 
 /** Fallback when no framework matches. With no known framework, it protects
  * every framework's special files instead of risking a broken route. */

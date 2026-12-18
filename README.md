@@ -141,6 +141,8 @@ Scaffolds a test runner into an existing project, following the official framewo
 | Next.js   | Jest    | `jest.config.ts` + `jest.setup.ts` |
 | Vite      | Vitest  | `vitest.config.ts`          |
 | Vite      | Jest    | `jest.config.ts` + `jest.setup.ts` |
+| Angular   | Vitest  | `ng test` through the `@angular/build:unit-test` builder (Karma projects are switched to it) |
+| Angular   | Cypress | `cypress.config.ts` (E2E against `localhost:4200`) |
 | Astro     | Vitest  | `vitest.config.mts` (Astro's `getViteConfig`) |
 | Astro     | Cypress | `cypress.config.ts` (E2E against `localhost:4321`) |
 | Vue       | Vitest  | `vitest.config.ts` (merged into `vite.config`, `@vue/test-utils`) |
@@ -154,13 +156,13 @@ Scaffolds a test runner into an existing project, following the official framewo
 | Generic   | Vitest  | `vitest.config.ts`          |
 | Generic   | Jest    | `jest.config.ts` + `jest.setup.ts` |
 
-In all cases it also writes `__tests__/example.test.tsx` and adds `test` / `test:watch` / `test:coverage` scripts to `package.json`.
+It also writes an example test and adds test scripts to `package.json` (`test`, `test:run` and `test:coverage` for Vitest; for Angular they call `ng test`). A framework only offers the runners it supports: passing another one with `--runner` exits with code 2.
 
 **Flow:**
 
 1. Choose target project directory
 2. CLI detects framework automatically
-3. Choose Vitest or Jest
+3. Choose a test runner the framework supports (`--yes` picks the recommended one)
 4. CLI installs all required dependencies
 5. Config file, optional setup file, and example test are written
 6. `package.json` scripts are updated
@@ -170,13 +172,14 @@ In all cases it also writes `__tests__/example.test.tsx` and adds `test` / `test
 Scans a project's source files, renames any that don't match a chosen naming convention, and rewrites the imports/requires elsewhere in the codebase that reference them — so the project still builds after the rename.
 
 - `projectdir` is optional — if omitted, the CLI prompts for the target directory
-- Scans `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss` files by default, plus your framework's component files (`.astro`, `.vue`, `.svelte`); override with `--include`
+- Scans `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss` files by default, plus your framework's component files (`.astro`, `.vue`, `.svelte`, Angular `.html` templates); override with `--include`
 - Never renames files whose name the framework depends on: routes (Next.js `pages/`, Astro `src/pages/`, Nuxt `pages/`, SvelteKit `+page.svelte`), special files (`page.tsx`, `layout.tsx`, `middleware.ts`, `hooks.server.ts`, ...) and dynamic `[param]` files. See [supported frameworks](docs/frameworks.md)
 - Respects the target project's `.gitignore` (including nested ones), plus always skips `node_modules` and `.git`
 - Renames + rewrites relative imports, barrel re-exports, dynamic `import()`, and `require()` calls via [ts-morph](https://ts-morph.com)
 - Files with colliding target names (e.g. `MyComponent.tsx` and `my-component.tsx` both resolving to `my-component.tsx`) are reported and skipped, never partially renamed
 - `.css`/`.scss` files are renamed and their referencing `import './old-name.css'` specifiers are rewritten too
 - Imports inside component files (`.astro` frontmatter, `.vue`/`.svelte` `<script>` blocks, `<style>` `@import`s) are rewritten as well, since TypeScript cannot parse those files
+- Angular `templateUrl`/`styleUrl`/`styleUrls` paths are rewritten when their template or stylesheet is renamed
 - Alias imports (`@/components/MyCard`, `$lib/...`, `#lib/...`, Nuxt `~/...`) are rewritten and keep their alias. Aliases come from tsconfig `paths`, package.json `imports`, and the framework's built-in aliases
 
 **Flow:**

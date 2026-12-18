@@ -20,8 +20,11 @@ export function calculateTestDependencies(
   return adapter.test.dependencies(runner, hasTs);
 }
 
-/** Package.json scripts to add for each runner. */
-export function testScripts(runner: TestRunner): Record<string, string> {
+/** Package.json scripts to add for each runner, or the framework's own
+ * (e.g. `ng test` for Angular). */
+export function testScripts(runner: TestRunner, framework?: TestFramework): Record<string, string> {
+  const own = framework ? getFramework(framework).test.scripts?.(runner) : undefined;
+  if (own) return own;
   if (runner === 'vitest') {
     return {
       test: 'vitest',

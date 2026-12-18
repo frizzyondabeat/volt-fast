@@ -1,7 +1,12 @@
 import fs from 'fs-extra';
 import path from 'path';
 import { Node, Project, SyntaxKind, ts } from 'ts-morph';
-import { COMPONENT_FILE, rewriteRelativeSpecifiers, type ImportAlias } from './embedded-imports.js';
+import {
+  COMPONENT_FILE,
+  rewriteComponentUrls,
+  rewriteRelativeSpecifiers,
+  type ImportAlias,
+} from './embedded-imports.js';
 import type { FileRename } from './rename-plan.js';
 
 const REWRITABLE_EXT = /\.(tsx?|jsx?)$/i;
@@ -223,20 +228,27 @@ export async function applyRenamePlan(
     if (entry && !entry.referencesUpdated.includes(rel)) entry.referencesUpdated.push(rel);
   };
 
-  // ts-morph rewrites relative imports in TS/JS files but leaves alias
-  // imports (`@/…`, `$lib/…`, `~/…`) pointing at the old name.
-  if (aliases.length > 0) {
-    for (const file of project.getSourceFiles()) {
-      const { text, changed, matched } = rewriteRelativeSpecifiers(
-        file.getFullText(),
-        path.dirname(file.getFilePath()),
-        renameMap,
-        { aliases, relative: false }
-      );
-      if (!changed) continue;
-      file.replaceWithText(text);
-      for (const fromAbs of matched) recordReference(fromAbs, toRelative(projectDir, file.getFilePath()));
+  // ts-morph rewrites relative imports in TS/JS files, but leaves alias
+  // imports (`@/…`, `$lib/…`, `~/…`) and Angular `templateUrl`/`styleUrl`
+  // strings pointing at the old name.
+  for (const file of project.getSourceFiles()) {
+    const fileDir = path.dirname(file.getFilePath());
+    let text = file.getFullText();
+    const matched: string[] = [];
+    for (const rewrite of [
+      (t: string) => rewriteComponentUrls(t, fileDir, renameMap),
+      (t: string) =>
+        aliases.length > 0
+          ? rewriteRelativeSpecifiers(t, fileDir, renameMap, { aliases, relative: false })
+          : { text: t, changed: false, matched: [] },
+    ]) {
+      const result = rewrite(text);
+      text = result.text;
+      matched.push(...result.matched);
     }
+    if (matched.length === 0) continue;
+    file.replaceWithText(text);
+    for (const fromAbs of matched) recordReference(fromAbs, toRelative(projectDir, file.getFilePath()));
   }
 
   // Component files (.astro/.vue/.svelte) are invisible to ts-morph: rewrite
