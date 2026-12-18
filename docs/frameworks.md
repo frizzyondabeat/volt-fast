@@ -7,6 +7,7 @@ Volt Fast detects the framework a project uses and adapts every command to it: w
 | Framework | Detected by | Tailwind CSS 4 | ESLint additions | Test runners | shadcn/ui |
 |-----------|-------------|----------------|------------------|--------------|-----------|
 | Next.js | `next.config.*` or the `next` dependency | `@tailwindcss/postcss` in `postcss.config.mjs` | React, React Hooks, `@next/eslint-plugin-next` (core web vitals) | Vitest, Jest (`next/jest`), Cypress E2E | ✅ |
+| React Router | `react-router.config.*`, `@react-router/dev`, or `@remix-run/dev` (Remix v2) | `@tailwindcss/vite` plugin in `vite.config` | React, React Hooks; `no-empty-pattern` off in route modules (`meta({}: Route.MetaArgs)`) | Vitest (standalone config without the React Router plugin, `@testing-library/react`), Cypress E2E | ✅ (`@/*` points at `app/`) |
 | Vite (React) | `vite.config.*` or the `vite` dependency | `@tailwindcss/vite` plugin in `vite.config` | React, React Hooks | Vitest, Jest, Cypress component testing | ✅ |
 | Angular | `angular.json` or the `@angular/core` dependency | `@tailwindcss/postcss` in `.postcssrc.json` (`src/styles.css` is already in `angular.json`) | `angular-eslint` (`tsRecommended` for `.ts`, `templateRecommended` + `templateAccessibility` for `.html`, inline templates processed) | Vitest through `ng test` (the `@angular/build:unit-test` builder; Karma projects are switched to it), Cypress E2E | ❌ (Spartan UI is a community project) |
 | Astro | `astro.config.*` or the `astro` dependency | `@tailwindcss/vite` under `vite.plugins` in `astro.config` | `eslint-plugin-astro` (+ React rules for React islands) | Vitest (`getViteConfig`), Cypress E2E | ✅ (React islands) |
@@ -14,9 +15,13 @@ Volt Fast detects the framework a project uses and adapts every command to it: w
 | Vue | the `vue` dependency (Vite) | `@tailwindcss/vite` plugin in `vite.config` | `eslint-plugin-vue` (`flat/essential`, as `create-vue` uses), TypeScript parser for `<script lang="ts">` | Vitest (`@vue/test-utils`, jsdom), Cypress component testing | ❌ (shadcn-vue is a community port) |
 | SvelteKit | the `@sveltejs/kit` dependency | `@tailwindcss/vite` plugin in `vite.config` | `eslint-plugin-svelte` (`recommended`), TypeScript parser for `<script lang="ts">` | Vitest (`@testing-library/svelte`, jsdom), Cypress E2E | ❌ (shadcn-svelte is a community port) |
 | Svelte | `svelte.config.*` or the `svelte` dependency (Vite) | `@tailwindcss/vite` plugin in `vite.config` | as SvelteKit | Vitest (`@testing-library/svelte`, jsdom), Cypress component testing | ❌ |
+| SolidStart | the `@solidjs/start` dependency | `@tailwindcss/vite` in `vite.config` (v2) or under `vite.plugins` in `app.config` (v1) | `eslint-plugin-solid` (`typescript` or `recommended` config) | Vitest (`vite-plugin-solid`, `@solidjs/testing-library`, jsdom), Cypress E2E | ❌ (solid-ui is a community port) |
+| Solid | the `solid-js` dependency (Vite) | `@tailwindcss/vite` plugin in `vite.config` | as SolidStart | as SolidStart | ❌ |
 | Generic | anything else | CSS import only | React rules only if the project depends on `react` | Vitest, Jest (Node), Cypress E2E | delegated to `shadcn init` |
 
-More frameworks are being added; progress is tracked in [roadmap.md](roadmap.md#multi-framework-support).
+Remix v2 projects are handled as React Router, Remix's successor; the conventions Volt Fast relies on (`app/`, the Vite plugin) are the same.
+
+Progress is tracked in [roadmap.md](roadmap.md#multi-framework-support).
 
 ### Files `fix-filenames` never renames
 
@@ -29,6 +34,9 @@ More frameworks are being added; progress is tracked in [roadmap.md](roadmap.md#
 | Vue | nothing: Vue Router maps routes in code |
 | SvelteKit | every `+` file (`+page`, `+layout`, `+server`, `+error`, ...), everything under `src/params/`, `src/hooks.*`, `src/app.*` (`app.html`, `app.d.ts`), `src/service-worker.*`, `src/instrumentation.*` |
 | Svelte | nothing |
+| React Router | everything under `app/routes/` (referenced by path from `app/routes.ts`, or found by name with flat routes), `app/root.*`, `app/routes.*`, `app/entry.client.*`, `app/entry.server.*` |
+| SolidStart | everything under `src/routes/`, `[param]` files, `src/app.*`, `src/entry-client.*`, `src/entry-server.*`, `src/global.d.ts`, `src/middleware` |
+| Solid | nothing |
 | Generic | the union of all of the above |
 
 The generated ESLint filename-convention rule (`eslint-plugin-check-file`) skips the same files, so `eslint .` and `fix-filenames` agree.
@@ -73,7 +81,7 @@ Each framework is one adapter object in `src/frameworks/<id>.ts`, registered in 
 | `prettier` | Prettier plugins and parser overrides for component files |
 | `importAliases` | built-in import aliases (beyond tsconfig `paths`), so renames can rewrite aliased imports |
 | `test` | runner packages, config/example templates, and package.json scripts when the framework runs tests through its own CLI (`ng test`) |
-| `shadcn.supported` | whether `setup --tools shadcn` is allowed |
+| `shadcn.supported`, `shadcn.srcDir` | whether `setup --tools shadcn` is allowed, and where the `@/*` alias points when it is not `src/` |
 
 Detection reads the project root once: one directory listing and one `package.json` read, shared by every check.
 

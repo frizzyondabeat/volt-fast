@@ -58,7 +58,7 @@ Volt Fast is being extended beyond Next.js and Vite, one framework adapter per p
 | 3 | Vue and Nuxt | ✅ |
 | 4 | Svelte and SvelteKit | ✅ |
 | 5 | Angular | ✅ |
-| 6 | React Router (and Remix), SolidJS and SolidStart | ⬜ |
+| 6 | React Router (and Remix), SolidJS and SolidStart | ✅ |
 | 7 | Docs, release notes, version bump | ⬜ |
 
 shadcn/ui is only offered where shadcn/ui officially supports the framework (Next.js, Vite, React Router/Remix, Astro with React). Community ports for Vue, Svelte, Angular, and Solid are not wired in.

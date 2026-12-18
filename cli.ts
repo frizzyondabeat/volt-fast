@@ -846,8 +846,9 @@ Continue?`,
             );
           }
 
-          const hasSrcDir = fs.existsSync(path.join(resolvedDir, 'src'));
-          const aliasTarget = hasSrcDir ? './src/*' : './*';
+          const srcDir =
+            framework.shadcn.srcDir ?? (fs.existsSync(path.join(resolvedDir, 'src')) ? 'src' : null);
+          const aliasTarget = srcDir ? `./${srcDir}/*` : './*';
 
           if (!dryRun) {
             for (const tsconfigPath of tsconfigPathsToUpdate) {
@@ -879,7 +880,10 @@ Continue?`,
 
               if (viteConfigPath) {
                 let viteConfig = fs.readFileSync(viteConfigPath, 'utf-8');
-                if (!viteConfig.includes('vite-tsconfig-paths')) {
+                // Vite 8 resolves tsconfig paths itself with `resolve.tsconfigPaths`.
+                const resolvesPaths =
+                  viteConfig.includes('vite-tsconfig-paths') || /tsconfigPaths\s*:\s*true/.test(viteConfig);
+                if (!resolvesPaths) {
                   consola.start('Installing vite-tsconfig-paths...');
                   await execa(
                     packageManager,

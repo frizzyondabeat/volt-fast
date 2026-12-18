@@ -151,7 +151,9 @@ describe.each([...FRAMEWORKS, generic].map((fw) => [fw.id, fw] as [string, Frame
           const [, name, pkg] = line.match(/^import (\w+) from '([^']+)';$/) ?? [];
           expect(name, line).toBeTruthy();
           expect(contribution.entries.join('\n')).toContain(name);
-          expect(installed).toContain(pkg);
+          // `eslint-plugin-solid/configs/typescript` comes from `eslint-plugin-solid`.
+          const packageName = pkg.split('/').slice(0, pkg.startsWith('@') ? 2 : 1).join('/');
+          expect(installed).toContain(packageName);
         }
       }
     });

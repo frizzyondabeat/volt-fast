@@ -153,6 +153,10 @@ Scaffolds a test runner into an existing project, following the official framewo
 | SvelteKit | Cypress | `cypress.config.ts` (E2E against `localhost:5173`) |
 | Svelte    | Vitest  | `vitest.config.ts` (merged into `vite.config`, `@testing-library/svelte`) |
 | Svelte    | Cypress | `cypress.config.ts` (Svelte component testing) |
+| React Router | Vitest | `vitest.config.ts` (standalone, without the React Router plugin) |
+| React Router | Cypress | `cypress.config.ts` (E2E against `localhost:5173`) |
+| SolidStart / Solid | Vitest | `vitest.config.ts` (`vite-plugin-solid`, `@solidjs/testing-library`) |
+| SolidStart / Solid | Cypress | `cypress.config.ts` (E2E against `localhost:3000`) |
 | Generic   | Vitest  | `vitest.config.ts`          |
 | Generic   | Jest    | `jest.config.ts` + `jest.setup.ts` |
 
@@ -173,7 +177,7 @@ Scans a project's source files, renames any that don't match a chosen naming con
 
 - `projectdir` is optional — if omitted, the CLI prompts for the target directory
 - Scans `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss` files by default, plus your framework's component files (`.astro`, `.vue`, `.svelte`, Angular `.html` templates); override with `--include`
-- Never renames files whose name the framework depends on: routes (Next.js `pages/`, Astro `src/pages/`, Nuxt `pages/`, SvelteKit `+page.svelte`), special files (`page.tsx`, `layout.tsx`, `middleware.ts`, `hooks.server.ts`, ...) and dynamic `[param]` files. See [supported frameworks](docs/frameworks.md)
+- Never renames files whose name the framework depends on: routes (Next.js `pages/`, Astro `src/pages/`, Nuxt `pages/`, SvelteKit `+page.svelte`, React Router `app/routes/`, SolidStart `src/routes/`), special files (`page.tsx`, `layout.tsx`, `middleware.ts`, `hooks.server.ts`, ...) and dynamic `[param]` files. See [supported frameworks](docs/frameworks.md)
 - Respects the target project's `.gitignore` (including nested ones), plus always skips `node_modules` and `.git`
 - Renames + rewrites relative imports, barrel re-exports, dynamic `import()`, and `require()` calls via [ts-morph](https://ts-morph.com)
 - Files with colliding target names (e.g. `MyComponent.tsx` and `my-component.tsx` both resolving to `my-component.tsx`) are reported and skipped, never partially renamed
