@@ -46,6 +46,8 @@ For anything beyond a small fix (new flag, new generator, behavior change), open
 - Fill out the PR template
 - Link the issue it resolves, if any
 - Make sure CI (`typecheck`, `test`, `build`) passes — it runs automatically on every PR
+- Add user-facing changes to the unreleased section of [CHANGELOG.md](CHANGELOG.md), and call out anything breaking
+- Merging a version bump to `main` publishes to npm automatically, so bump `version` in `package.json` only in a release PR
 - A maintainer will review and may ask for changes; once approved, it'll be squash-merged
 
 ## Reporting bugs / requesting features

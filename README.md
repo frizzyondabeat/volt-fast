@@ -47,7 +47,7 @@
 
 ## Features
 
-- Detects your framework and toolchain and adapts every command to it (see [supported frameworks](docs/frameworks.md))
+- Detects your framework and adapts every command to it: Next.js, Vite (React), Astro, Vue, Nuxt, Svelte, SvelteKit, Angular, React Router (and Remix v2), Solid and SolidStart (see [supported frameworks](docs/frameworks.md))
 - Installs selected tooling dependencies using your detected package manager
 - Generates ready-to-use config files for:
   - Tailwind CSS
@@ -55,8 +55,8 @@
   - ESLint (v9 flat config)
   - Husky git hooks (pre-commit, pre-push, commit-msg)
   - Commitlint
-- Optionally initializes Shadcn UI with alias configuration
-- Scaffolds a test runner (Vitest or Jest) following the official framework guides
+- Optionally initializes Shadcn UI with alias configuration, on frameworks shadcn/ui officially supports
+- Scaffolds a test runner (Vitest, Jest or Cypress, as the framework supports) following the official framework guides
 - Finds static assets (images, fonts) under `public`/`static`/`assets` that no source file references, and can delete them with `--fix`
 - `doctor`: a read-only health report of what is configured, missing, or inconsistent
 - Non-interactive `--yes` mode for CI pipelines: never prompts, defaults to the current directory
@@ -447,7 +447,7 @@ Each finding is `{ code, severity, message, file?, fix? }`.
 
 ## Roadmap
 
-Planned work toward making Volt Fast a project quality and maintenance assistant is tracked in [docs/roadmap.md](docs/roadmap.md).
+Planned work toward making Volt Fast a project quality and maintenance assistant is tracked in [docs/roadmap.md](docs/roadmap.md). Released changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 

@@ -955,13 +955,11 @@ Continue?`,
 
 // ---------------------------------------------------------------------------
 // `volt-fast test [projectdir]`
-// Scaffolds a test runner (Vitest or Jest) following the official guides:
-//   Next.js + Vitest → https://nextjs.org/docs/app/guides/testing/vitest
-//   Next.js + Jest   → https://nextjs.org/docs/app/guides/testing/jest
-//   Vite + Vitest    → https://vitest.dev/guide/
+// Scaffolds a test runner the detected framework supports. Each adapter in
+// src/frameworks owns its templates and links the official guide they follow.
 // ---------------------------------------------------------------------------
 const testCommand = new Command('test')
-  .description('Add a test runner (Vitest or Jest) to an existing project')
+  .description('Add a test runner (Vitest, Jest or Cypress, as the framework supports) to an existing project')
   .argument('[projectdir]', 'Root directory of the project (default with --yes/--check: current directory)')
   .option('--yes', 'Skip prompts — auto-detect framework and use --runner (default Vitest)')
   .option('--runner <runner>', `Test runner to set up: ${TEST_RUNNERS.join(', ')} (skips the runner prompt)`)
