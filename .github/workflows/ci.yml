@@ -1,14 +1,21 @@
 name: CI
 
+# Runs once per change: on pull requests only. Running on branch pushes too
+# ran every check twice for each push to a PR branch. Pushes to main are
+# checked by publish.yml (security scan, typecheck, tests, build) before
+# anything is published. To check a branch with no PR, open a draft PR or
+# run this workflow by hand from the Actions tab.
 on:
   pull_request:
-  push:
-    branches:
-      - "**"
-      - "!main"
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# A newer push to the same PR cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:
