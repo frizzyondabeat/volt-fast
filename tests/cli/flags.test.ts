@@ -20,7 +20,10 @@ function buildTestCommand(): Command {
     .argument('[projectdir]')
     .option('--yes', 'Skip all prompts')
     .option('--tools <tools>', 'Comma-separated list of tools')
-    .option('--dry-run', 'Preview only');
+    .option('--convention <convention>', 'Filename convention')
+    .option('--dry-run', 'Preview only')
+    .option('--check', 'Read-only validation')
+    .option('--json', 'JSON output');
 }
 
 async function parseArgs(argv: string[]): Promise<{
@@ -82,50 +85,5 @@ describe('setup command — flag parsing', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Tools list parsing — the splitting/filtering logic lives in cli.ts but
-// the contract is simple enough to test as a pure inline function.
-// ---------------------------------------------------------------------------
-const VALID_TOOLS = [
-  'tailwind',
-  'eslint',
-  'prettier',
-  'husky',
-  'commitlint',
-  'shadcn',
-];
-
-function parseToolsFlag(raw: string): string[] {
-  return raw
-    .split(',')
-    .map((t) => t.trim())
-    .filter((t) => VALID_TOOLS.includes(t));
-}
-
-describe('--tools flag value parsing', () => {
-  it('parses valid tools', () => {
-    expect(parseToolsFlag('tailwind,eslint')).toEqual(['tailwind', 'eslint']);
-  });
-
-  it('trims whitespace around tool names', () => {
-    expect(parseToolsFlag(' eslint , prettier ')).toEqual([
-      'eslint',
-      'prettier',
-    ]);
-  });
-
-  it('filters out unrecognised tool names', () => {
-    expect(parseToolsFlag('eslint,unknown-tool,prettier')).toEqual([
-      'eslint',
-      'prettier',
-    ]);
-  });
-
-  it('returns empty array for fully invalid input', () => {
-    expect(parseToolsFlag('foo,bar')).toEqual([]);
-  });
-
-  it('handles single tool', () => {
-    expect(parseToolsFlag('shadcn')).toEqual(['shadcn']);
-  });
-});
+// --tools value parsing (strict: unknown values are rejected, not dropped)
+// is covered against the real implementation in options.test.ts.

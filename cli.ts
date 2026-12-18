@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
-import { cancel, confirm, isCancel, multiselect, select, text } from '@clack/prompts';
+import * as clack from '@clack/prompts';
 import boxen from 'boxen';
 import { bgMagenta, black, bold, dim, white } from 'colorette';
-import { Command } from 'commander';
+import { Command, CommanderError } from 'commander';
 import consola from 'consola';
 import { execa } from 'execa';
 import fs from 'fs-extra';
@@ -25,14 +25,34 @@ import type {
   GeneratorSettings,
   HuskySettings,
 } from './src/generators/types.js';
+import { ExitCode, UsageError, type ExitCodeValue } from './src/cli/errors.js';
 import {
-  computeAssetScanPlan,
+  assertCompatibleModes,
+  CONVENTION_HELP,
+  DEFAULT_YES_TOOLS,
+  parseConvention,
+  parseExtensions,
+  parseRunner,
+  parseRelativeDirs,
+  parseTools,
+  TEST_RUNNERS,
+  VALID_TOOLS,
+  type Tool,
+} from './src/cli/options.js';
+import {
+  buildFixFilenamesReport,
+  buildSetupCheckReport,
+  buildTestCheckReport,
+  scanAssetsWithReport,
+} from './src/commands/check-reports.js';
+import { runDoctor } from './src/diagnostics/doctor.js';
+import type { CommandReport } from './src/diagnostics/types.js';
+import { formatReportHuman, formatReportJson } from './src/output/report-output.js';
+import {
   DEFAULT_ASSET_DIRS,
   DEFAULT_ASSET_EXCLUDES,
-  DEFAULT_ASSET_EXTENSIONS,
-  DEFAULT_ASSET_SOURCE_EXTENSIONS,
   deleteAssets,
-  gatherAssetUsage,
+  snapshotAssets,
 } from './src/utils/asset-scan.js';
 import { calculateDependencies } from './src/utils/calculate-deps.js';
 import { detectPackageManager, detectProjectTools } from './src/utils/detect-project.js';
@@ -58,7 +78,86 @@ function loadPkg(): { name?: string; version?: string; description?: string } {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Run mode: interactive vs. non-interactive, human vs. JSON output.
+// ---------------------------------------------------------------------------
+let promptsAllowed = true;
+let jsonOutput = false;
+
+/** Call once at the start of every command action. Non-interactive runs
+ * (`--yes`, `--check`, `--json`, `doctor`) can never show a prompt: any
+ * prompt reached by mistake fails with a UsageError instead of hanging CI.
+ * In JSON mode all logs go to stderr so stdout carries only the JSON. */
+function configureRun({ interactive, json }: { interactive: boolean; json: boolean }): void {
+  promptsAllowed = interactive;
+  jsonOutput = json;
+  if (json) {
+    consola.options.stdout = process.stderr;
+  }
+}
+
+function assertCanPrompt(message: string): void {
+  if (!promptsAllowed) {
+    throw new UsageError(
+      `A prompt was reached in non-interactive mode ("${message.split('\n')[0]}"). Pass the missing value as a flag.`
+    );
+  }
+  if (!process.stdin.isTTY) {
+    throw new UsageError(
+      `Cannot prompt ("${message.split('\n')[0]}"): stdin is not an interactive terminal. Re-run with --yes and the needed flags.`
+    );
+  }
+}
+
+// Guarded wrappers: same signatures as @clack/prompts.
+const { cancel, isCancel } = clack;
+const confirm: typeof clack.confirm = (opts) => {
+  assertCanPrompt(opts.message);
+  return clack.confirm(opts);
+};
+const text: typeof clack.text = (opts) => {
+  assertCanPrompt(opts.message);
+  return clack.text(opts);
+};
+const select: typeof clack.select = (opts) => {
+  assertCanPrompt(opts.message);
+  return clack.select(opts);
+};
+const multiselect: typeof clack.multiselect = (opts) => {
+  assertCanPrompt(opts.message);
+  return clack.multiselect(opts);
+};
+
+/** Prints a report as JSON (stdout) or human text, and returns its exit code. */
+function emitReport(report: CommandReport): ExitCodeValue {
+  if (jsonOutput) {
+    process.stdout.write(formatReportJson(report));
+  } else {
+    process.stdout.write(formatReportHuman(report));
+  }
+  return report.exitCode;
+}
+
+/** Shared error boundary for command actions: usage errors and failures
+ * both exit with code 2. Sets `process.exitCode` instead of calling
+ * `process.exit()` so piped JSON on stdout is never truncated. */
+async function runAction(label: string, action: () => Promise<ExitCodeValue | void>): Promise<void> {
+  try {
+    process.exitCode = (await action()) ?? ExitCode.OK;
+  } catch (error) {
+    if (error instanceof UsageError) {
+      consola.error(error.message);
+    } else if (error instanceof Error) {
+      consola.error(`${label} failed: ${error.message}`);
+    } else {
+      consola.error(`${label} failed with an unexpected error.`);
+    }
+    process.exitCode = ExitCode.ERROR;
+  }
+}
+
 function printBanner(subtitle: string): void {
+  if (jsonOutput) return;
   const G = '\x1b[48;2;191;255;0m  \x1b[0m';   // lime green block
   const D = '\x1b[48;2;58;76;0m  \x1b[0m';     // dark bolt block
   const _ = '  ';                               // empty (terminal bg)
@@ -96,7 +195,8 @@ async function runCommand(
   args: string[],
   cwd: string,
   messages: [string, string, string],
-  dryRun: boolean = false
+  dryRun: boolean = false,
+  yes: boolean = false
 ): Promise<void> {
   const displayCommand: string =
     pm === 'npm' && command === 'add' ? 'install' : command;
@@ -116,10 +216,13 @@ async function runCommand(
     return;
   }
 
-  const proceed = await confirm({ message: 'Continue?' });
-  if (!proceed) {
-    consola.info(messages[2]);
-    return;
+  if (!yes) {
+    const proceed = await confirm({ message: 'Continue?' });
+    handlePromptCancel(proceed);
+    if (!proceed) {
+      consola.info(messages[2]);
+      return;
+    }
   }
 
   const spinner = ora(messages[0]).start();
@@ -209,12 +312,22 @@ function validateDirectory(dir: string): string | true {
   return true;
 }
 
-async function promptProjectDirectory({
-  projectdir,
-}: {
-  projectdir?: string;
-}): Promise<string | symbol> {
-  if (projectdir) return projectdir;
+/** Resolves the target directory. A given directory is always validated;
+ * when omitted, non-interactive runs use the current directory and
+ * interactive runs prompt for it. Throws UsageError for a bad directory. */
+async function resolveProjectDir(projectdir: string | undefined, interactive: boolean): Promise<string> {
+  if (projectdir || !interactive) {
+    const dir = projectdir ?? '.';
+    const check = validateDirectory(dir);
+    if (check !== true) throw new UsageError(check);
+    return path.resolve(dir);
+  }
+  const result = await promptProjectDirectory();
+  handlePromptCancel(result);
+  return path.resolve(result as string);
+}
+
+async function promptProjectDirectory(): Promise<string | symbol> {
   return await text({
     message: 'Where would you like to add the config files?',
     initialValue: '.',
@@ -471,52 +584,52 @@ const DEFAULT_HUSKY_SETTINGS: HuskySettings = {
   testRunner: null,
 };
 
-const VALID_TOOLS = [
-  'tailwind',
-  'eslint',
-  'prettier',
-  'husky',
-  'commitlint',
-  'shadcn',
-] as const;
-
 const setupCommand = new Command('setup')
   .description('Pull in all the dependencies and configuration files you need')
-  .argument('[projectdir]', 'Root directory where the project is located')
+  .argument('[projectdir]', 'Root directory of the project (default with --yes/--check: current directory)')
   // M-2: Non-interactive / CI flags
   .option('--yes', 'Skip all prompts and use defaults (non-interactive / CI mode)')
   .option(
     '--tools <tools>',
-    `Comma-separated list of tools to enable — use with --yes.\n  Valid values: ${VALID_TOOLS.join(', ')}`
+    `Comma-separated list of tools to enable (skips the tools prompt).\n  Valid values: ${VALID_TOOLS.join(', ')}\n  Default with --yes: ${DEFAULT_YES_TOOLS.join(', ')} (shadcn is opt-in)`
   )
+  .option('--convention <convention>', `Filename convention enforced by ESLint: ${CONVENTION_HELP}`)
   .option('--dry-run', 'Preview what would be written without making any changes')
-  // H-5: Top-level try-catch so unexpected errors show a user-friendly message
-  .action(async (projectdir?: string, options?: { yes?: boolean; tools?: string; dryRun?: boolean }) => {
-    try {
-      const yes: boolean = options?.yes ?? false;
+  .option('--check', 'Read-only: report what setup would change; exit 1 if anything is missing')
+  .option('--json', 'Print the --check report as JSON on stdout (implies --check)')
+  .action(
+    (
+      projectdir?: string,
+      options?: {
+        yes?: boolean;
+        tools?: string;
+        convention?: string;
+        dryRun?: boolean;
+        check?: boolean;
+        json?: boolean;
+      }
+    ) =>
+      runAction('Setup', async () => {
+      // Validate every flag before any prompt, write, or install.
+      const { readOnly: check } = assertCompatibleModes(options ?? {});
+      const json: boolean = options?.json ?? false;
+      const yes: boolean = (options?.yes ?? false) || check;
       const dryRun: boolean = options?.dryRun ?? false;
+      const toolsFlag: Tool[] | null = options?.tools ? parseTools(options.tools) : null;
+      const conventionFlag: FilenameConvention | null = options?.convention
+        ? parseConvention(options.convention)
+        : null;
+      configureRun({ interactive: !yes, json });
 
-      printBanner(`Let's set up your project!`);
+      printBanner(check ? 'Checking your project setup...' : `Let's set up your project!`);
 
       if (dryRun) {
         consola.info('[dry-run] No files will be written or commands executed.\n');
       }
 
       // --- Resolve target directory ---
-      let targetDir: string;
-      if (yes && projectdir) {
-        targetDir = projectdir;
-        const check = validateDirectory(targetDir);
-        if (check !== true) {
-          consola.error(check);
-          process.exit(1);
-        }
-      } else {
-        const targetDirResult = await promptProjectDirectory({ projectdir });
-        handlePromptCancel(targetDirResult);
-        targetDir = targetDirResult as string;
-      }
-      const resolvedDir: string = path.resolve(targetDir);
+      const resolvedDir: string = await resolveProjectDir(projectdir, !yes);
+      const targetDir: string = resolvedDir;
 
       // --- Confirm override (skipped in --yes / --dry-run mode) ---
       if (!yes && !dryRun) {
@@ -529,26 +642,17 @@ Continue?`,
         handlePromptCancel(proceedWithOverride);
         if (!proceedWithOverride) {
           consola.info('Operation cancelled.');
-          process.exit(0);
+          return ExitCode.OK;
         }
       }
 
       // --- Select tools ---
       let selectedTools: string[];
-      if (yes && options?.tools) {
-        selectedTools = options.tools
-          .split(',')
-          .map((t) => t.trim())
-          .filter((t) => (VALID_TOOLS as readonly string[]).includes(t));
-        if (selectedTools.length === 0) {
-          consola.error(
-            `No valid tools specified. Valid values: ${VALID_TOOLS.join(', ')}`
-          );
-          process.exit(1);
-        }
+      if (toolsFlag) {
+        selectedTools = [...toolsFlag];
       } else if (yes) {
-        // Default to all tools when --yes given without --tools
-        selectedTools = [...VALID_TOOLS];
+        // Shadcn runs its own interactive CLI, so it is opt-in via --tools.
+        selectedTools = [...DEFAULT_YES_TOOLS];
       } else {
         const selectedToolsResult = await promptTools();
         handlePromptCancel(selectedToolsResult);
@@ -560,13 +664,32 @@ Continue?`,
       // --- Filename convention ---
       let filenameConvention: FilenameConvention | null = null;
       if (selectedTools.includes('eslint')) {
-        if (yes) {
+        if (conventionFlag) {
+          filenameConvention = conventionFlag;
+        } else if (yes) {
           filenameConvention = 'KEBAB_CASE';
         } else {
           const filenameConventionResult = await promptFilenameConvention();
           handlePromptCancel(filenameConventionResult);
           filenameConvention = filenameConventionResult as FilenameConvention;
         }
+      } else if (conventionFlag) {
+        consola.warn('--convention is only used when ESLint is among the selected tools; ignoring it.');
+      }
+
+      if (check) {
+        const packageManager = await detectPackageManager(resolvedDir);
+        const report = await buildSetupCheckReport({
+          projectDir: resolvedDir,
+          tools: selectedTools as Tool[],
+          detected,
+          settings: {
+            ...(selectedTools.includes('husky') ? { husky: DEFAULT_HUSKY_SETTINGS } : {}),
+            ...(filenameConvention ? { filenameConvention } : {}),
+          },
+          packageManager,
+        });
+        return emitReport(report);
       }
 
       // --- Husky settings ---
@@ -605,9 +728,7 @@ Continue?`,
         includeHooks = includeHooksResult as boolean;
       }
 
-      const packageManager: string = await detectPackageManager(
-        targetDir ?? '.'
-      );
+      const packageManager: string = await detectPackageManager(targetDir);
 
       // --- Build dependency list ---
       const extraDeps: string[] = [];
@@ -659,7 +780,8 @@ Continue?`,
             'Installed dependencies successfully',
             'Skipped installation. Please run the above command manually.',
           ],
-          dryRun
+          dryRun,
+          yes
         );
       }
 
@@ -723,6 +845,7 @@ Continue?`,
         await copyCustomHooks(resolvedDir);
       }
 
+      let shadcnFailed = false;
       if (selectedTools.includes('shadcn')) {
         consola.start('Configuring import aliases for Shadcn UI...');
         try {
@@ -804,9 +927,11 @@ Continue?`,
             }
 
             consola.start('Initializing Shadcn UI...');
-            await execa('npx', ['shadcn@latest', 'init'], {
+            // Under --yes, run shadcn's own non-interactive mode and never
+            // hand it our stdin, so it cannot block waiting for input.
+            await execa('npx', ['shadcn@latest', 'init', ...(yes ? ['--yes', '--defaults'] : [])], {
               cwd: resolvedDir,
-              stdio: 'inherit',
+              stdio: yes ? ['ignore', 'inherit', 'inherit'] : 'inherit',
             });
             consola.success('Shadcn UI initialized successfully.');
           } else {
@@ -815,6 +940,7 @@ Continue?`,
             );
           }
         } catch (error) {
+          shadcnFailed = true;
           consola.error(
             'Failed to initialize Shadcn UI. You may need to run it manually: npx shadcn@latest init'
           );
@@ -837,15 +963,9 @@ Continue?`,
           `\u{1F973} Done! You just saved ${bgMagenta(black('a few minutes'))} in your day. Enjoy the little things in life. \u2728`
         );
       }
-    } catch (error) {
-      if (error instanceof Error) {
-        consola.error(`Setup failed: ${error.message}`);
-      } else {
-        consola.error('Setup failed with an unexpected error.');
-      }
-      process.exit(1);
-    }
-  });
+      return shadcnFailed ? ExitCode.ERROR : ExitCode.OK;
+      })
+  );
 
 // ---------------------------------------------------------------------------
 // `volt-fast test [projectdir]`
@@ -856,35 +976,38 @@ Continue?`,
 // ---------------------------------------------------------------------------
 const testCommand = new Command('test')
   .description('Add a test runner (Vitest or Jest) to an existing project')
-  .argument('[projectdir]', 'Root directory of the target project')
-  .option('--yes', 'Skip prompts — auto-detect framework and use Vitest')
+  .argument('[projectdir]', 'Root directory of the project (default with --yes/--check: current directory)')
+  .option('--yes', 'Skip prompts — auto-detect framework and use --runner (default Vitest)')
+  .option('--runner <runner>', `Test runner to set up: ${TEST_RUNNERS.join(', ')} (skips the runner prompt)`)
   .option('--dry-run', 'Preview files that would be written without making changes')
-  .action(async (projectdir?: string, options?: { yes?: boolean; dryRun?: boolean }) => {
-    try {
-      const yes: boolean = options?.yes ?? false;
+  .option('--check', 'Read-only: report whether a test runner is configured; exit 1 if not')
+  .option('--json', 'Print the --check report as JSON on stdout (implies --check)')
+  .action(
+    (
+      projectdir?: string,
+      options?: { yes?: boolean; runner?: string; dryRun?: boolean; check?: boolean; json?: boolean }
+    ) =>
+      runAction('Test setup', async () => {
+      const { readOnly: check } = assertCompatibleModes(options ?? {});
+      const json: boolean = options?.json ?? false;
+      const yes: boolean = (options?.yes ?? false) || check;
       const dryRun: boolean = options?.dryRun ?? false;
+      const runnerFlag: TestRunner | null = options?.runner ? parseRunner(options.runner) : null;
+      configureRun({ interactive: !yes, json });
 
-      printBanner(`Let's add a test runner to your project!`);
+      printBanner(check ? 'Checking your test setup...' : `Let's add a test runner to your project!`);
 
       if (dryRun) {
         consola.info('[dry-run] No files will be written or commands executed.\n');
       }
 
       // --- Resolve target directory ---
-      let targetDir: string;
-      if (yes && projectdir) {
-        targetDir = projectdir;
-        const check = validateDirectory(targetDir);
-        if (check !== true) {
-          consola.error(check);
-          process.exit(1);
-        }
-      } else {
-        const targetDirResult = await promptProjectDirectory({ projectdir });
-        handlePromptCancel(targetDirResult);
-        targetDir = targetDirResult as string;
+      const resolvedDir = await resolveProjectDir(projectdir, !yes);
+      const targetDir = resolvedDir;
+
+      if (check) {
+        return emitReport(await buildTestCheckReport(resolvedDir));
       }
-      const resolvedDir = path.resolve(targetDir);
 
       // --- Detect project tools ---
       const detected = await detectProjectTools(resolvedDir);
@@ -905,7 +1028,10 @@ const testCommand = new Command('test')
 
       // --- Select test runner ---
       let runner: TestRunner;
-      if (yes) {
+      if (runnerFlag) {
+        runner = runnerFlag;
+        consola.info(`Using runner: ${bold(runner)}`);
+      } else if (yes) {
         runner = 'vitest';
         consola.info(`Using default runner: ${bold('Vitest')}`);
       } else {
@@ -974,7 +1100,8 @@ const testCommand = new Command('test')
             'Test dependencies installed',
             'Skipped installation. Run the above command manually.',
           ],
-          dryRun
+          dryRun,
+          yes
         );
       }
 
@@ -1009,39 +1136,15 @@ const testCommand = new Command('test')
           `Test runner configured! Run ${bold(`${packageManager} ${runner === 'vitest' ? 'test:run' : 'test'}`)} to execute your tests.`
         );
       }
-    } catch (error) {
-      if (error instanceof Error) {
-        consola.error(`Test setup failed: ${error.message}`);
-      } else {
-        consola.error('Test setup failed with an unexpected error.');
-      }
-      process.exit(1);
-    }
-  });
+      return ExitCode.OK;
+      })
+  );
 
 // ---------------------------------------------------------------------------
 // `volt-fast fix-filenames [projectdir]`
 // Scans a project for source files, renames them to match a chosen
 // FilenameConvention, and rewrites imports/requires that reference them.
 // ---------------------------------------------------------------------------
-const CONVENTION_ALIASES: Record<string, FilenameConvention> = {
-  'kebab-case': 'KEBAB_CASE',
-  kebab: 'KEBAB_CASE',
-  pascalcase: 'PASCAL_CASE',
-  'pascal-case': 'PASCAL_CASE',
-  pascal: 'PASCAL_CASE',
-  camelcase: 'CAMEL_CASE',
-  'camel-case': 'CAMEL_CASE',
-  camel: 'CAMEL_CASE',
-  'snake-case': 'SNAKE_CASE',
-  snake: 'SNAKE_CASE',
-};
-
-function resolveConvention(input: string): FilenameConvention | null {
-  const normalized = input.toLowerCase().replace(/_/g, '-');
-  return CONVENTION_ALIASES[normalized] ?? null;
-}
-
 /** Scans `resolvedDir` for source files that don't match `convention`,
  * prints the rename/conflict plan, and applies it (rename + import rewrite)
  * unless `dryRun` is set. Shared by the standalone `fix-filenames` command
@@ -1143,56 +1246,50 @@ async function runFixFilenames(
 
 const fixFilenamesCommand = new Command('fix-filenames')
   .description('Rename source files to match a naming convention and update imports')
-  .argument('[projectdir]', 'Root directory of the target project')
-  .option(
-    '--convention <convention>',
-    'Naming convention: kebab-case, PascalCase, camelCase, or snake_case'
-  )
+  .argument('[projectdir]', 'Root directory of the project (default with --yes/--check: current directory)')
+  .option('--convention <convention>', `Naming convention: ${CONVENTION_HELP}`)
   .option('--include <extensions>', 'Comma-separated file extensions to scan (default: ts,tsx,js,jsx,css,scss)')
   .option('--yes', 'Skip prompts — use --convention (default kebab-case) and skip the confirmation')
   .option('--dry-run', 'Preview renames and import rewrites without touching disk')
+  .option('--check', 'Read-only: list files that violate the convention; exit 1 if any do')
+  .option('--json', 'Print the --check report as JSON on stdout (implies --check)')
   .action(
-    async (
+    (
       projectdir?: string,
-      options?: { convention?: string; include?: string; yes?: boolean; dryRun?: boolean }
-    ) => {
-      try {
-        const yes: boolean = options?.yes ?? false;
+      options?: {
+        convention?: string;
+        include?: string;
+        yes?: boolean;
+        dryRun?: boolean;
+        check?: boolean;
+        json?: boolean;
+      }
+    ) =>
+      runAction('fix-filenames', async () => {
+        const { readOnly: check } = assertCompatibleModes(options ?? {});
+        const json: boolean = options?.json ?? false;
+        const yes: boolean = (options?.yes ?? false) || check;
         const dryRun: boolean = options?.dryRun ?? false;
+        const conventionFlag = options?.convention ? parseConvention(options.convention) : null;
+        const extensions = options?.include
+          ? parseExtensions(options.include)
+          : DEFAULT_SOURCE_EXTENSIONS;
+        configureRun({ interactive: !yes, json });
 
-        printBanner('Renaming files to match your naming convention...');
+        printBanner(
+          check ? 'Checking filenames against your convention...' : 'Renaming files to match your naming convention...'
+        );
 
         if (dryRun) {
           consola.info('[dry-run] No files will be changed.\n');
         }
 
-        // --- Resolve target directory ---
-        let targetDir: string;
-        if (yes && projectdir) {
-          targetDir = projectdir;
-          const check = validateDirectory(targetDir);
-          if (check !== true) {
-            consola.error(check);
-            process.exit(1);
-          }
-        } else {
-          const targetDirResult = await promptProjectDirectory({ projectdir });
-          handlePromptCancel(targetDirResult);
-          targetDir = targetDirResult as string;
-        }
-        const resolvedDir = path.resolve(targetDir);
+        const resolvedDir = await resolveProjectDir(projectdir, !yes);
 
         // --- Resolve convention ---
         let convention: FilenameConvention;
-        if (options?.convention) {
-          const resolved = resolveConvention(options.convention);
-          if (!resolved) {
-            consola.error(
-              `Unknown convention "${options.convention}". Use kebab-case, PascalCase, camelCase, or snake_case.`
-            );
-            process.exit(1);
-          }
-          convention = resolved as FilenameConvention;
+        if (conventionFlag) {
+          convention = conventionFlag;
         } else if (yes) {
           convention = 'KEBAB_CASE';
         } else {
@@ -1201,10 +1298,9 @@ const fixFilenamesCommand = new Command('fix-filenames')
           convention = conventionResult as FilenameConvention;
         }
 
-        // --- Resolve extensions ---
-        const extensions = options?.include
-          ? options.include.split(',').map((ext) => ext.trim()).filter(Boolean)
-          : DEFAULT_SOURCE_EXTENSIONS;
+        if (check) {
+          return emitReport(await buildFixFilenamesReport(resolvedDir, convention, extensions));
+        }
 
         await runFixFilenames(resolvedDir, convention, {
           dryRun,
@@ -1212,22 +1308,15 @@ const fixFilenamesCommand = new Command('fix-filenames')
           extensions,
           confirmMessage: (renameCount) => `Apply ${renameCount} rename(s) and update imports?`,
         });
-      } catch (error) {
-        if (error instanceof Error) {
-          consola.error(`fix-filenames failed: ${error.message}`);
-        } else {
-          consola.error('fix-filenames failed with an unexpected error.');
-        }
-        process.exit(1);
-      }
-    }
+        return ExitCode.OK;
+      })
   );
 
-/** Scans `resolvedDir` for static assets unreferenced from source, prints
- * the used/unused/sourceOriginal/dynamicMaybe breakdown, and deletes the
- * `unused` bucket when `options.fix` is set (after confirmation unless
+/** Prints the used/unused/sourceOriginal/dynamicMaybe breakdown and deletes
+ * the `unused` bucket when `options.fix` is set (after confirmation unless
  * `--yes`). Report-only (no prompt, no deletion) when `--fix` is omitted —
- * that's the default, safe mode. */
+ * that's the default, safe mode. Deletion re-validates every path and skips
+ * files that changed or vanished since the scan. */
 async function runScanAssets(
   resolvedDir: string,
   options: {
@@ -1238,39 +1327,23 @@ async function runScanAssets(
     dryRun: boolean;
     yes: boolean;
   }
-): Promise<void> {
-  const requestedAssetDirs = options.assetDirs ?? DEFAULT_ASSET_DIRS;
-  const assetDirs = requestedAssetDirs.filter((dir) =>
-    fs.existsSync(path.join(resolvedDir, dir))
-  );
+): Promise<ExitCodeValue> {
+  const { plan, assetDirs, report } = await scanAssetsWithReport(resolvedDir, options);
 
   if (assetDirs.length === 0) {
     consola.info(
-      `No asset directories found (checked: ${requestedAssetDirs.join(', ')}). Nothing to scan.`
+      `No asset directories found (checked: ${(options.assetDirs ?? DEFAULT_ASSET_DIRS).join(', ')}). Nothing to scan.`
     );
-    return;
+    return ExitCode.OK;
   }
 
-  const assetExtensions = options.extensions ?? DEFAULT_ASSET_EXTENSIONS;
-  const excludes = options.excludes ?? DEFAULT_ASSET_EXCLUDES;
-
-  consola.info(`Scanning ${bold(assetDirs.join(', '))} for unused assets...`);
-  const { assets, usage } = await gatherAssetUsage(
-    resolvedDir,
-    assetDirs,
-    assetExtensions,
-    DEFAULT_ASSET_SOURCE_EXTENSIONS,
-    excludes
-  );
-  const plan = computeAssetScanPlan(assets, usage);
-
   consola.info(
-    `Found ${assets.length} asset file(s): ${plan.used.length} used, ${plan.sourceOriginal.length} source original(s), ${plan.dynamicMaybe.length} dynamic-maybe, ${plan.unused.length} unused.`
+    `Found ${report.summary.scanned} asset file(s) in ${bold(assetDirs.join(', '))}: ${plan.used.length} used, ${plan.sourceOriginal.length} source original(s), ${plan.dynamicMaybe.length} dynamic-maybe, ${plan.unused.length} unused.`
   );
 
   if (plan.unused.length === 0 && plan.dynamicMaybe.length === 0) {
     consola.success('Nothing to flag — every asset is reachable from source.');
-    return;
+    return ExitCode.OK;
   }
 
   if (plan.unused.length > 0) {
@@ -1311,35 +1384,52 @@ async function runScanAssets(
 
   if (options.dryRun) {
     consola.success('[dry-run] No files were changed.');
-    return;
+    return ExitCode.OK;
   }
 
   if (!options.fix) {
     consola.info('Run with --fix to delete the unused asset(s) above (after confirmation).');
-    return;
+    return ExitCode.OK;
   }
 
   if (plan.unused.length === 0) {
     consola.success('Nothing to delete — no unused assets found.');
-    return;
+    return ExitCode.OK;
   }
+
+  // Snapshot right after planning so anything edited while the user reads
+  // the report (or confirms) is kept instead of deleted.
+  const snapshots = await snapshotAssets(resolvedDir, plan.unused);
 
   if (!options.yes) {
     const proceed = await confirm({ message: `Delete ${plan.unused.length} unused asset(s)?` });
     handlePromptCancel(proceed);
     if (!proceed) {
       consola.info('Operation cancelled.');
-      process.exit(0);
+      return ExitCode.OK;
     }
   }
 
-  await deleteAssets(resolvedDir, plan.unused);
-  consola.success(`Done. Deleted ${plan.unused.length} unused asset(s).`);
+  const outcome = await deleteAssets(resolvedDir, plan.unused, snapshots);
+  consola.success(`Done. Deleted ${outcome.deleted.length} unused asset(s).`);
+  if (outcome.missing.length > 0) {
+    consola.warn(`Already gone, skipped: ${outcome.missing.join(', ')}`);
+  }
+  if (outcome.changed.length > 0) {
+    consola.warn(`Changed since the scan, kept: ${outcome.changed.join(', ')}`);
+  }
+  if (outcome.rejected.length > 0) {
+    consola.error(
+      `Refused to delete:\n${outcome.rejected.map((r) => `  ${r.path}: ${r.reason}`).join('\n')}`
+    );
+    return ExitCode.ERROR;
+  }
+  return ExitCode.OK;
 }
 
 const scanAssetsCommand = new Command('scan-assets')
   .description('Scan for static assets that are never referenced from source, and optionally delete them')
-  .argument('[projectdir]', 'Root directory of the target project')
+  .argument('[projectdir]', 'Root directory of the project (default with --yes/--check: current directory)')
   .option(
     '--dir <dirs>',
     'Comma-separated asset directories to scan (default: public, static, assets — whichever exist)'
@@ -1352,8 +1442,10 @@ const scanAssetsCommand = new Command('scan-assets')
   .option('--fix', 'Delete unused assets after confirmation')
   .option('--yes', 'Skip prompts — non-interactive; combine with --fix to delete without confirming')
   .option('--dry-run', 'Preview results without deleting anything')
+  .option('--check', 'Read-only: exit 1 if any asset is unused')
+  .option('--json', 'Print the report as JSON on stdout (implies --check)')
   .action(
-    async (
+    (
       projectdir?: string,
       options?: {
         dir?: string;
@@ -1362,12 +1454,24 @@ const scanAssetsCommand = new Command('scan-assets')
         fix?: boolean;
         yes?: boolean;
         dryRun?: boolean;
+        check?: boolean;
+        json?: boolean;
       }
-    ) => {
-      try {
-        const yes: boolean = options?.yes ?? false;
+    ) =>
+      runAction('scan-assets', async () => {
+        const { readOnly: check } = assertCompatibleModes(options ?? {});
+        const json: boolean = options?.json ?? false;
+        const yes: boolean = (options?.yes ?? false) || check;
         const dryRun: boolean = options?.dryRun ?? false;
         const fix: boolean = options?.fix ?? false;
+        const scanInput = {
+          assetDirs: options?.dir ? parseRelativeDirs(options.dir, '--dir') : undefined,
+          excludes: options?.exclude
+            ? [...DEFAULT_ASSET_EXCLUDES, ...parseRelativeDirs(options.exclude, '--exclude')]
+            : undefined,
+          extensions: options?.include ? parseExtensions(options.include) : undefined,
+        };
+        configureRun({ interactive: !yes, json });
 
         printBanner('Scanning for unused static assets...');
 
@@ -1375,46 +1479,34 @@ const scanAssetsCommand = new Command('scan-assets')
           consola.info('[dry-run] No files will be changed.\n');
         }
 
-        let targetDir: string;
-        if (yes && projectdir) {
-          targetDir = projectdir;
-          const check = validateDirectory(targetDir);
-          if (check !== true) {
-            consola.error(check);
-            process.exit(1);
-          }
-        } else {
-          const targetDirResult = await promptProjectDirectory({ projectdir });
-          handlePromptCancel(targetDirResult);
-          targetDir = targetDirResult as string;
-        }
-        const resolvedDir = path.resolve(targetDir);
+        const resolvedDir = await resolveProjectDir(projectdir, !yes);
 
-        const splitCsv = (value?: string): string[] | undefined =>
-          value
-            ? value
-                .split(',')
-                .map((entry) => entry.trim())
-                .filter(Boolean)
-            : undefined;
-
-        await runScanAssets(resolvedDir, {
-          assetDirs: splitCsv(options?.dir),
-          excludes: splitCsv(options?.exclude),
-          extensions: splitCsv(options?.include),
-          fix,
-          dryRun,
-          yes,
-        });
-      } catch (error) {
-        if (error instanceof Error) {
-          consola.error(`scan-assets failed: ${error.message}`);
-        } else {
-          consola.error('scan-assets failed with an unexpected error.');
+        if (check) {
+          return emitReport((await scanAssetsWithReport(resolvedDir, scanInput)).report);
         }
-        process.exit(1);
-      }
-    }
+
+        return runScanAssets(resolvedDir, { ...scanInput, fix, dryRun, yes });
+      })
+  );
+
+// ---------------------------------------------------------------------------
+// `volt-fast doctor [projectdir]`
+// Read-only health report: framework, package manager, TypeScript, ESLint,
+// Prettier, Tailwind, test runner, Husky, dependencies, filenames, assets.
+// ---------------------------------------------------------------------------
+const doctorCommand = new Command('doctor')
+  .description('Inspect a project and report what is configured, missing, or inconsistent (read-only)')
+  .argument('[projectdir]', 'Root directory of the project (default: current directory)')
+  .option('--convention <convention>', `Filename convention to check (default: read from eslint.config): ${CONVENTION_HELP}`)
+  .option('--json', 'Print the report as JSON on stdout')
+  .action((projectdir?: string, options?: { convention?: string; json?: boolean }) =>
+    runAction('doctor', async () => {
+      const convention = options?.convention ? parseConvention(options.convention) : undefined;
+      configureRun({ interactive: false, json: options?.json ?? false });
+      printBanner('Checking your project health...');
+      const resolvedDir = await resolveProjectDir(projectdir, false);
+      return emitReport(await runDoctor(resolvedDir, { convention }));
+    })
   );
 
 process.on('SIGINT', () => process.exit(0));
@@ -1431,11 +1523,23 @@ async function main(): Promise<void> {
       '-v, --version',
       'Output the current CLI version'
     );
-  program.addCommand(setupCommand);
-  program.addCommand(testCommand);
-  program.addCommand(fixFilenamesCommand);
-  program.addCommand(scanAssetsCommand);
-  program.parse();
+  const commands = [setupCommand, testCommand, fixFilenamesCommand, scanAssetsCommand, doctorCommand];
+  // Commander exits with 1 on bad flags; route those to 2 (invalid usage)
+  // so 1 always means "issues found".
+  program.exitOverride();
+  for (const command of commands) {
+    command.exitOverride();
+    program.addCommand(command);
+  }
+  try {
+    await program.parseAsync();
+  } catch (error) {
+    if (error instanceof CommanderError) {
+      process.exitCode = error.exitCode === 0 ? ExitCode.OK : ExitCode.ERROR;
+      return;
+    }
+    throw error;
+  }
 }
 
 main();

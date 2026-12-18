@@ -1,5 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
+import { resolveInsideProject } from './path-safety.js';
 import { DEFAULT_SOURCE_EXTENSIONS, walkSourceFiles } from './walk-source-files.js';
 
 export const DEFAULT_ASSET_EXTENSIONS = [
@@ -143,10 +144,80 @@ export async function gatherAssetUsage(
   return { assets, usage };
 }
 
-/** Impure: deletes the given asset paths from disk. Kept separate from
- * planning so `--fix` is unit-testable without spawning the CLI. */
-export async function deleteAssets(projectDir: string, relativePaths: string[]): Promise<void> {
+export type AssetSnapshot = { size: number; mtimeMs: number };
+
+export type DeleteAssetsResult = {
+  deleted: string[];
+  /** Already gone when deletion was attempted. */
+  missing: string[];
+  /** Size or mtime changed since the scan, so they were kept. */
+  changed: string[];
+  /** Unsafe targets (absolute, traversal, outside the project, or not a
+   * regular file), never deleted. */
+  rejected: { path: string; reason: string }[];
+};
+
+/** Records size + mtime of each asset at planning time so `deleteAssets`
+ * can refuse to delete a file that changed between scan and deletion. */
+export async function snapshotAssets(
+  projectDir: string,
+  relativePaths: string[]
+): Promise<Map<string, AssetSnapshot>> {
+  const snapshots = new Map<string, AssetSnapshot>();
   for (const relativePath of relativePaths) {
-    await fs.remove(path.join(projectDir, relativePath));
+    const stat = await fs.lstat(path.join(projectDir, relativePath)).catch(() => null);
+    if (stat) snapshots.set(relativePath, { size: stat.size, mtimeMs: stat.mtimeMs });
   }
+  return snapshots;
+}
+
+/** Impure: deletes the given asset paths from disk. Every target is
+ * re-validated immediately before deletion: it must resolve inside
+ * `projectDir` (no absolute paths, no `..`, no symlinked parent leading
+ * outside), and must be a regular file. When `expected` snapshots are given,
+ * a file whose size or mtime changed since planning is kept and reported.
+ * Kept separate from planning so `--fix` is unit-testable without spawning
+ * the CLI. */
+export async function deleteAssets(
+  projectDir: string,
+  relativePaths: string[],
+  expected?: Map<string, AssetSnapshot>
+): Promise<DeleteAssetsResult> {
+  const result: DeleteAssetsResult = { deleted: [], missing: [], changed: [], rejected: [] };
+
+  for (const relativePath of relativePaths) {
+    let absolute: string;
+    try {
+      absolute = await resolveInsideProject(projectDir, relativePath);
+    } catch (error) {
+      result.rejected.push({
+        path: relativePath,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      continue;
+    }
+
+    const stat = await fs.lstat(absolute).catch(() => null);
+    if (!stat) {
+      result.missing.push(relativePath);
+      continue;
+    }
+    if (!stat.isFile()) {
+      result.rejected.push({
+        path: relativePath,
+        reason: stat.isSymbolicLink() ? 'is a symbolic link' : 'is not a regular file',
+      });
+      continue;
+    }
+    const before = expected?.get(relativePath);
+    if (before && (before.size !== stat.size || before.mtimeMs !== stat.mtimeMs)) {
+      result.changed.push(relativePath);
+      continue;
+    }
+
+    await fs.unlink(absolute);
+    result.deleted.push(relativePath);
+  }
+
+  return result;
 }
