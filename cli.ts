@@ -59,6 +59,7 @@ import { eslintTypescriptBlocker } from './src/diagnostics/compat.js';
 import { loadProjectContext } from './src/diagnostics/project-context.js';
 import { detectPackageManager, detectProject } from './src/utils/detect-project.js';
 import { resolveTailwindCssPath } from './src/utils/find-config.js';
+import { assertRunnerSupported } from './src/frameworks/index.js';
 import { applyRenamePlan } from './src/utils/rename-project.js';
 import { calculateTestDependencies, testScripts } from './src/utils/test-deps.js';
 import type { TestFramework, TestRunner } from './src/utils/test-deps.js';
@@ -415,7 +416,7 @@ async function promptTailwindCSSFile({
   return { cssPath };
 }
 
-async function promptHuskySettings(): Promise<HuskySettings> {
+async function promptHuskySettings(runners: readonly TestRunner[]): Promise<HuskySettings> {
   const hookTypesResult = await multiselect({
     message: 'Which Husky hooks would you like to set up?',
     options: [
@@ -450,11 +451,13 @@ async function promptHuskySettings(): Promise<HuskySettings> {
     if (runTestsOnCommit) {
       const testRunnerResult = await select({
         message: 'Which test runner should we set up?',
-        options: [
-          { value: 'vitest', label: 'Vitest', hint: 'unit / component — fast, ESM-native' },
-          { value: 'jest', label: 'Jest', hint: 'unit / component — battle-tested' },
-          { value: 'cypress', label: 'Cypress', hint: 'E2E (Next.js) or component testing (Vite)' },
-        ],
+        options: (
+          [
+            { value: 'vitest', label: 'Vitest', hint: 'unit / component — fast, ESM-native' },
+            { value: 'jest', label: 'Jest', hint: 'unit / component — battle-tested' },
+            { value: 'cypress', label: 'Cypress', hint: 'E2E, or component testing where supported' },
+          ] as const
+        ).filter((option) => runners.includes(option.value)),
       });
       handlePromptCancel(testRunnerResult);
       testRunner = testRunnerResult as 'vitest' | 'jest' | 'cypress';
@@ -684,7 +687,7 @@ Continue?`,
       if (selectedTools.includes('husky')) {
         huskySettings = yes
           ? DEFAULT_HUSKY_SETTINGS
-          : await promptHuskySettings();
+          : await promptHuskySettings(framework.test.runners);
       }
 
       if (
@@ -999,32 +1002,22 @@ const testCommand = new Command('test')
       // --- Select test runner ---
       let runner: TestRunner;
       if (runnerFlag) {
+        assertRunnerSupported(adapter, runnerFlag);
         runner = runnerFlag;
         consola.info(`Using runner: ${bold(runner)}`);
       } else if (yes) {
-        runner = 'vitest';
-        consola.info(`Using default runner: ${bold('Vitest')}`);
+        runner = adapter.test.runners[0];
+        consola.info(`Using default runner: ${bold(runner)}`);
       } else {
+        const runnerHints: Record<TestRunner, { label: string; hint: string }> = {
+          vitest: { label: 'Vitest', hint: 'recommended — fast, ESM-native, unit/component' },
+          jest: { label: 'Jest', hint: 'battle-tested, large ecosystem, unit/component' },
+          cypress: { label: 'Cypress', hint: 'E2E, or component testing where supported' },
+        };
         const runnerResult = await select({
           message: 'Which test runner would you like to use?',
-          options: [
-            {
-              value: 'vitest',
-              label: 'Vitest',
-              hint: 'recommended — fast, ESM-native, unit/component',
-            },
-            {
-              value: 'jest',
-              label: 'Jest',
-              hint: 'battle-tested, large ecosystem, unit/component',
-            },
-            {
-              value: 'cypress',
-              label: 'Cypress',
-              hint: 'E2E (Next.js) or component testing (Vite)',
-            },
-          ],
-          initialValue: 'vitest',
+          options: adapter.test.runners.map((value) => ({ value, ...runnerHints[value] })),
+          initialValue: adapter.test.runners[0],
         });
         handlePromptCancel(runnerResult);
         runner = runnerResult as TestRunner;

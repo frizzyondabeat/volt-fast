@@ -4,7 +4,7 @@
  *
  * Pure functions — no I/O, fully unit-testable.
  */
-import { getFramework, type TestRunner } from '../frameworks/index.js';
+import { assertRunnerSupported, getFramework, type TestRunner } from '../frameworks/index.js';
 
 export type { TestRunner } from '../frameworks/index.js';
 /** A framework id from the registry (`nextjs`, `vite`, `generic`, ...). */
@@ -15,7 +15,9 @@ export function calculateTestDependencies(
   runner: TestRunner,
   hasTs: boolean
 ): string[] {
-  return getFramework(framework).test.dependencies(runner, hasTs);
+  const adapter = getFramework(framework);
+  assertRunnerSupported(adapter, runner);
+  return adapter.test.dependencies(runner, hasTs);
 }
 
 /** Package.json scripts to add for each runner. */

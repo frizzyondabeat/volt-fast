@@ -23,6 +23,24 @@ export async function firstExisting(
   return null;
 }
 
+/** Inserts `line` after the last top-level single-line import, or after any
+ * leading comments (`// @ts-check` must stay first to take effect) when
+ * there is no import yet. */
+export function addImportLine(source: string, line: string): string {
+  const lines = source.split('\n');
+  let lastImport = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^import\s.+['"];?\s*$/.test(lines[i])) lastImport = i;
+  }
+  let at = lastImport + 1;
+  if (lastImport === -1) {
+    at = 0;
+    while (at < lines.length && /^\s*(\/\/.*)?$/.test(lines[at]) && lines[at].trim() !== '') at++;
+  }
+  lines.splice(at, 0, line);
+  return lines.join('\n');
+}
+
 /** Adds `import <name> from '<pkg>'` at the top of `source` unless the
  * package is already imported, and prepends `<call>` to the first
  * `plugins: [` array. Returns null when the config has no plugins array, so
@@ -39,7 +57,7 @@ export function injectVitePlugin(
   const withPlugin = `${source.slice(0, block.index)}plugins: [${call}, ${source.slice(at)}`;
   return source.includes(`'${pkg}'`) || source.includes(`"${pkg}"`)
     ? withPlugin
-    : `import ${importName} from '${pkg}';\n${withPlugin}`;
+    : addImportLine(withPlugin, `import ${importName} from '${pkg}';`);
 }
 
 /** Adds the `@tailwindcss/vite` plugin to the project's vite.config. */
@@ -76,6 +94,19 @@ export function maskComments(source: string): string {
     /(['"`])(?:\\.|(?!\1)[^\\\n])*\1|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
     (match) => (match.startsWith('/') ? match.replace(/[^\n]/g, ' ') : match)
   );
+}
+
+/** Replaces the first match of `pattern` outside comments, or returns null
+ * when there is none. */
+export function replaceFirstActive(
+  source: string,
+  pattern: RegExp,
+  replace: (match: string) => string
+): string | null {
+  const found = new RegExp(pattern.source, pattern.flags.replace('g', '')).exec(maskComments(source));
+  if (!found) return null;
+  const end = found.index + found[0].length;
+  return source.slice(0, found.index) + replace(source.slice(found.index, end)) + source.slice(end);
 }
 
 /** The Tailwind CSS 3 PostCSS plugin. Tailwind 4 throws when loaded this
@@ -135,6 +166,68 @@ export async function patchPostcssForTailwind(
     `Could not add @tailwindcss/postcss to ${existing} automatically — add it to the plugins list yourself.`
   );
   return [];
+}
+
+/** Adds a Vite plugin through a meta-framework config's `vite` key
+ * (`astro.config`, `nuxt.config`, `app.config` for SolidStart):
+ * `defineConfig({ vite: { plugins: [call] } })`. Returns null when the
+ * config's shape is not recognized. */
+export function injectNestedVitePlugin(
+  source: string,
+  importName: string,
+  pkg: string,
+  call: string,
+  defineFn = 'defineConfig'
+): string | null {
+  const withImport = (text: string): string =>
+    text.includes(`'${pkg}'`) || text.includes(`"${pkg}"`)
+      ? text
+      : addImportLine(text, `import ${importName} from '${pkg}';`);
+
+  const attempts: [RegExp, (match: string) => string][] = [
+    // An existing `vite: { ... plugins: [` gets the plugin prepended.
+    [/vite\s*:\s*\{[^}]*?plugins\s*:\s*\[/, (m) => `${m}${call}, `],
+    // An existing `vite: {` without plugins gets a plugins array.
+    [/vite\s*:\s*\{/, (m) => `${m} plugins: [${call}], `],
+    // Otherwise add a `vite` key as the first property of the config object.
+    [new RegExp(`${defineFn}\\(\\s*\\{\\s*\\}`), (m) => `${m.slice(0, -1).trimEnd()}\n  vite: {\n    plugins: [${call}],\n  },\n}`],
+    [new RegExp(`${defineFn}\\(\\s*\\{`), (m) => `${m}\n  vite: {\n    plugins: [${call}],\n  },`],
+  ];
+  for (const [pattern, replace] of attempts) {
+    const patched = replaceFirstActive(source, pattern, replace);
+    if (patched !== null) return withImport(patched);
+  }
+  return null;
+}
+
+/** Cypress E2E scaffold against a dev server at `baseUrl`. */
+export function cypressE2eFiles(hasTs: boolean, baseUrl: string): FileEntry[] {
+  const ext = hasTs ? 'ts' : 'js';
+  return [
+    [
+      `cypress.config.${ext}`,
+      `import { defineConfig } from 'cypress';
+
+export default defineConfig({
+  e2e: {
+    baseUrl: '${baseUrl}',
+  },
+});
+`,
+    ],
+    [`cypress/support/e2e.${ext}`, `// Runs before every E2E spec. Put global config and imports here.\n`],
+    [
+      `cypress/e2e/example.cy.${ext}`,
+      `describe('home page', () => {
+  it('loads', () => {
+    // Start the dev server first, then run \`cypress run\`.
+    cy.visit('/');
+    cy.get('body').should('be.visible');
+  });
+});
+`,
+    ],
+  ];
 }
 
 /** A vitest.config that extends the project's Vite config. `mergeConfig`

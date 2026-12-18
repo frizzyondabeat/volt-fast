@@ -84,17 +84,6 @@ function findConfigArray(sourceFile: SourceFile): ArrayLiteralExpression | null 
   return null;
 }
 
-/** Splits framework entries into presets (anything that is not an object
- * literal, e.g. `reactPlugin.configs.flat.recommended`) and object-literal
- * blocks (`{ plugins: ... }`, `{ ignores: ... }`), keeping each group's
- * order. Presets are placed before the TypeScript rules, blocks after. */
-function splitFrameworkEntries(entries: string[]): [string[], string[]] {
-  const presets: string[] = [];
-  const blocks: string[] = [];
-  for (const entry of entries) (entry.trimStart().startsWith('{') ? blocks : presets).push(entry);
-  return [presets, blocks];
-}
-
 export async function generateEslintConfig(
   options: GeneratorOptions
 ): Promise<[string, string][]> {
@@ -202,19 +191,18 @@ export async function generateEslintConfig(
   if (hasPrettier)
     importLines.push("import prettierConfig from 'eslint-config-prettier';");
 
-  // Framework entries that are plain `{ ignores }` / plugin blocks go after
-  // the TypeScript rules; preset configs go before them so TypeScript can
-  // refine them.
+  // Framework entries go after the TypeScript rules: the Astro, Vue, and
+  // Svelte presets set their own parser for their component files, and
+  // typescript-eslint's base config (which sets its parser globally) would
+  // otherwise override it.
   // Global ignores first: the framework's build output is never source.
   const ignores = [...framework.outputDirs.map((dir) => `${dir}/**`), ...framework.lintIgnores];
   const configEntries: string[] = [
     `{ ignores: [${ignores.map((glob) => `'${glob}'`).join(', ')}] }`,
     'js.configs.recommended',
   ];
-  const [presetEntries, laterEntries] = splitFrameworkEntries(contribution.entries);
-  configEntries.push(...presetEntries);
   if (hasTs) configEntries.push('...tseslint.configs.recommended');
-  configEntries.push(...laterEntries);
+  configEntries.push(...contribution.entries);
   if (hasPrettier) configEntries.push('prettierConfig');
 
   // Only rules that need no type information are enabled, so no

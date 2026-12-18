@@ -1,13 +1,15 @@
+import { UsageError } from '../cli/errors.js';
+import { astro } from './astro.js';
 import { generic as genericBase } from './generic.js';
 import { nextjs } from './nextjs.js';
-import type { FrameworkAdapter } from './types.js';
+import type { FrameworkAdapter, TestRunner } from './types.js';
 import { BASE_SOURCE_EXTENSIONS } from './types.js';
 import { vite } from './vite.js';
 
 /** Known frameworks, most specific first: meta-frameworks before the UI
  * library they build on (a Nuxt project also depends on `vue`), and plain
  * Vite last because almost everything else also uses Vite. */
-export const FRAMEWORKS: readonly FrameworkAdapter[] = [nextjs, vite];
+export const FRAMEWORKS: readonly FrameworkAdapter[] = [nextjs, astro, vite];
 
 /** Fallback when no framework matches. With no known framework, it protects
  * every framework's special files instead of risking a broken route. */
@@ -63,3 +65,11 @@ export function sourceExtensionsFor(framework: FrameworkAdapter): string[] {
   return [...new Set([...BASE_SOURCE_EXTENSIONS, ...framework.sourceExtensions])];
 }
 
+/** Throws a UsageError when `framework` has no setup for `runner`. */
+export function assertRunnerSupported(framework: FrameworkAdapter, runner: TestRunner): void {
+  if (!framework.test.runners.includes(runner)) {
+    throw new UsageError(
+      `${runner} is not supported for ${framework.name}. Supported runners: ${framework.test.runners.join(', ')}.`
+    );
+  }
+}

@@ -1,6 +1,7 @@
 import fs from 'fs-extra';
 import path from 'path';
 import { Node, Project, SyntaxKind, ts } from 'ts-morph';
+import { COMPONENT_FILE, rewriteRelativeSpecifiers } from './embedded-imports.js';
 import type { FileRename } from './rename-plan.js';
 
 const REWRITABLE_EXT = /\.(tsx?|jsx?)$/i;
@@ -214,17 +215,43 @@ export async function applyRenamePlan(
     applied.push({ from: rename.from, to: rename.to, referencesUpdated });
   }
 
+  // Component files (.astro/.vue/.svelte) are invisible to ts-morph: rewrite
+  // their relative imports of any renamed file textually.
+  const renameMap = new Map(
+    renames.map((r) => [path.resolve(projectDir, r.from), path.resolve(projectDir, r.to)])
+  );
+  const componentWrites: { abs: string; text: string }[] = [];
+  const componentTexts: { rel: string; text: string }[] = [];
+  for (const rel of allSourceFiles.filter((f) => COMPONENT_FILE.test(f))) {
+    const abs = path.resolve(projectDir, rel);
+    const original = await fs.readFile(abs, 'utf-8');
+    const { text, changed, matched } = rewriteRelativeSpecifiers(original, path.dirname(abs), renameMap);
+    componentTexts.push({ rel, text });
+    if (!changed) continue;
+    componentWrites.push({ abs, text });
+    for (const fromAbs of matched) {
+      const entry = applied.find((a) => path.resolve(projectDir, a.from) === fromAbs);
+      if (entry && !entry.referencesUpdated.includes(rel)) entry.referencesUpdated.push(rel);
+    }
+  }
+
   // Best-effort check for references none of the above caught (e.g. tsconfig
   // `paths` aliases) — surfaced, not hidden.
   const manualCheckNeeded: string[] = [];
   for (const rename of renames) {
     const oldBase = path.basename(rename.from).replace(/\.[^.]+$/, '');
-    for (const file of project.getSourceFiles()) {
-      const text = file.getFullText();
-      const pattern = new RegExp(`['"\`][^'"\`]*/${oldBase}['"\`]`);
+    const pattern = new RegExp(`['"\`][^'"\`]*/${oldBase}['"\`]`);
+    const texts = [
+      ...project.getSourceFiles().map((file) => ({
+        rel: toRelative(projectDir, file.getFilePath()),
+        text: file.getFullText(),
+      })),
+      ...componentTexts,
+    ];
+    for (const { rel, text } of texts) {
       if (pattern.test(text)) {
         manualCheckNeeded.push(
-          `${toRelative(projectDir, file.getFilePath())} still references "${oldBase}" — check for a path-alias import that wasn't rewritten`
+          `${rel} still references "${oldBase}" — check for a path-alias import that wasn't rewritten`
         );
       }
     }
@@ -232,6 +259,8 @@ export async function applyRenamePlan(
 
   if (!dryRun) {
     await project.save();
+    // Before the moves below, so a renamed component keeps its rewrites.
+    for (const { abs, text } of componentWrites) await fs.writeFile(abs, text, 'utf-8');
     for (const rename of assetOnly) {
       await fs.move(
         path.resolve(projectDir, rename.from),

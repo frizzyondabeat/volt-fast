@@ -239,7 +239,8 @@ export const nextjs: FrameworkAdapter = {
   sourceExtensions: [],
   outputDirs: ['.next', 'out', 'build'],
   lintIgnores: ['next-env.d.ts'],
-  isProtectedFile: isNextProtected,
+  // Pages Router files are routes too: their file name is the URL.
+  isProtectedFile: (posixPath) => isNextProtected(posixPath) || /^(src\/)?pages\//.test(posixPath),
   tailwind: {
     cssCandidates: ['./src/app/globals.css', './app/globals.css', './styles/globals.css'],
     // https://tailwindcss.com/docs/installation/framework-guides/nextjs
@@ -258,6 +259,7 @@ export const nextjs: FrameworkAdapter = {
     };
   },
   test: {
+    runners: ['vitest', 'jest', 'cypress'],
     dependencies: (runner, hasTs) => {
       if (runner === 'cypress') return ['cypress'];
       if (runner === 'vitest') {

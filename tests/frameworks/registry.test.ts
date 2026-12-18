@@ -87,7 +87,12 @@ describe.each([...FRAMEWORKS, generic].map((fw) => [fw.id, fw] as [string, Frame
       for (const dir of fw.outputDirs) expect(dir).not.toMatch(/^\/|\.\./);
     });
 
-    it.each(TEST_RUNNERS)('returns dependencies and safe relative files for %s', async (runner) => {
+    it('lists at least one runner, all known', () => {
+      expect(fw.test.runners.length).toBeGreaterThan(0);
+      for (const runner of fw.test.runners) expect(TEST_RUNNERS).toContain(runner);
+    });
+
+    it.each(fw.test.runners)('returns dependencies and safe relative files for %s', async (runner) => {
       for (const hasTs of [true, false]) {
         expect(fw.test.dependencies(runner, hasTs).length).toBeGreaterThan(0);
         const dir = makeProject({});
@@ -102,8 +107,8 @@ describe.each([...FRAMEWORKS, generic].map((fw) => [fw.id, fw] as [string, Frame
     });
 
     it('imports every identifier its ESLint entries use, and installs every imported package', () => {
-      for (const hasTs of [true, false]) {
-        const contribution = fw.eslint({ hasTs, hasPrettier: true, hasReact: true });
+      for (const [hasTs, hasReact] of [[true, true], [false, false]]) {
+        const contribution = fw.eslint({ hasTs, hasPrettier: true, hasReact });
         const installed = contribution.packages.map((spec) => spec.replace(/(?!^)@.*$/, ''));
         for (const line of contribution.imports) {
           const [, name, pkg] = line.match(/^import (\w+) from '([^']+)';$/) ?? [];
@@ -115,6 +120,15 @@ describe.each([...FRAMEWORKS, generic].map((fw) => [fw.id, fw] as [string, Frame
     });
   }
 );
+
+describe('unsupported test runners', () => {
+  it('rejects a runner the framework has no setup for, naming the supported ones', async () => {
+    const { calculateTestDependencies } = await import('../../src/utils/test-deps.js');
+    expect(() => calculateTestDependencies('astro', 'jest', true)).toThrow(
+      /jest is not supported for Astro\. Supported runners: vitest, cypress/
+    );
+  });
+});
 
 describe('special-file protection', () => {
   it('Next.js protects its routing files but not ordinary components', () => {

@@ -1,4 +1,5 @@
 export {
+  assertRunnerSupported,
   detectFramework,
   FRAMEWORK_IDS,
   FRAMEWORKS,

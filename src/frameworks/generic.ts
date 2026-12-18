@@ -133,6 +133,7 @@ export const generic: FrameworkAdapter = {
   // the React rules.
   eslint: ({ hasReact }) => (hasReact ? reactEslint() : noEslint()),
   test: {
+    runners: ['vitest', 'jest', 'cypress'],
     dependencies: (runner, hasTs) => {
       if (runner === 'cypress') return ['cypress'];
       if (runner === 'vitest') return ['vitest'];

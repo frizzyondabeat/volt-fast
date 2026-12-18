@@ -8,9 +8,20 @@ Volt Fast detects the framework a project uses and adapts every command to it: w
 |-----------|-------------|----------------|------------------|--------------|-----------|
 | Next.js | `next.config.*` or the `next` dependency | `@tailwindcss/postcss` in `postcss.config.mjs` | React, React Hooks, `@next/eslint-plugin-next` (core web vitals) | Vitest, Jest (`next/jest`), Cypress E2E | ✅ |
 | Vite (React) | `vite.config.*` or the `vite` dependency | `@tailwindcss/vite` plugin in `vite.config` | React, React Hooks | Vitest, Jest, Cypress component testing | ✅ |
+| Astro | `astro.config.*` or the `astro` dependency | `@tailwindcss/vite` under `vite.plugins` in `astro.config` | `eslint-plugin-astro` (+ React rules for React islands) | Vitest (`getViteConfig`), Cypress E2E | ✅ (React islands) |
 | Generic | anything else | CSS import only | React rules only if the project depends on `react` | Vitest, Jest (Node), Cypress E2E | delegated to `shadcn init` |
 
 More frameworks are being added; progress is tracked in [roadmap.md](roadmap.md#multi-framework-support).
+
+### Files `fix-filenames` never renames
+
+| Framework | Protected |
+|-----------|-----------|
+| Next.js | App Router special files (`page`, `layout`, `route`, `loading`, `error`, `not-found`, `template`, `default`, metadata files like `icon` and `opengraph-image`, ...), `middleware`/`proxy`, `instrumentation`, everything under `pages/` or `src/pages/` |
+| Astro | everything under `src/pages/` (file name = URL), `[param]` files anywhere, `src/middleware.*`, `src/env.d.ts`, `src/content.config.*`, `src/live.config.*`, `src/actions/index.*` |
+| Generic | the union of all of the above |
+
+Component files (`.astro`, and `.vue`/`.svelte` as those frameworks land) are renamed like any other source file, and relative imports inside them are rewritten, since TypeScript cannot parse them.
 
 When several frameworks match, the most specific wins: a meta-framework beats the UI library it builds on, and plain Vite is tried last because most frameworks also use Vite. A project matches no framework only when none of the config files or dependencies above is present; it then gets the generic setup, and `fix-filenames` protects every framework's special files to be safe.
 
