@@ -25,6 +25,8 @@ Component files (`.astro`, and `.vue`/`.svelte` as those frameworks land) are re
 
 When several frameworks match, the most specific wins: a meta-framework beats the UI library it builds on, and plain Vite is tried last because most frameworks also use Vite. A project matches no framework only when none of the config files or dependencies above is present; it then gets the generic setup, and `fix-filenames` protects every framework's special files to be safe.
 
+Special files only count where the framework looks for them. For Next.js, App Router names (`page`, `layout`, `icon`, ...) are protected under `app/` or `src/app/`; `middleware`, `proxy` and `instrumentation` at the project root or in `src/`; and `_app`, `_document` and `_error` in `pages/`. A `src/components/icon.tsx` is renamed like any other file.
+
 ### Known limitations
 
 - **TypeScript 7.** typescript-eslint does not support TypeScript 7 yet (its peer range is `<6.1`). `setup --tools eslint` refuses to run on a TypeScript 7 project instead of failing halfway through the install, and `doctor` reports it as `ESLINT_TS_UNSUPPORTED`. Keep your current linter (recent `create-vite` templates use oxlint) or pin `typescript` to `~6`.
@@ -40,7 +42,7 @@ Each framework is one adapter object in `src/frameworks/<id>.ts`, registered in 
 | `ui` | shared UI-library ESLint rules (React today) |
 | `sourceExtensions` | default extensions for `fix-filenames` and `doctor`'s filename check |
 | `isProtectedFile(path)` | files `fix-filenames` never renames (routes, layouts, special files) |
-| `outputDirs`, `lintIgnores` | asset-scan excludes and global ignores in the generated ESLint config |
+| `outputDirs`, `lintIgnores` | global ignores in the generated ESLint config, and asset-scan excludes (only the detected framework's folders, anchored at the project root) |
 | `tailwind` | CSS entry candidates, integration packages, and a `patchConfig` that wires Tailwind into the framework's config |
 | `eslint(ctx)` | packages, imports, and config entries for a fresh `eslint.config.mjs` |
 | `test` | runner packages and config/example templates |
