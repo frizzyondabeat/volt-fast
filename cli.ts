@@ -55,12 +55,12 @@ import {
   snapshotAssets,
 } from './src/utils/asset-scan.js';
 import { calculateDependencies } from './src/utils/calculate-deps.js';
-import { detectPackageManager, detectProjectTools } from './src/utils/detect-project.js';
-import { computeRenamePlan } from './src/utils/rename-plan.js';
+import { scanFilenames } from './src/commands/filename-plan.js';
+import { detectPackageManager, detectProject } from './src/utils/detect-project.js';
+import { resolveTailwindCssPath } from './src/utils/find-config.js';
 import { applyRenamePlan } from './src/utils/rename-project.js';
 import { calculateTestDependencies, testScripts } from './src/utils/test-deps.js';
 import type { TestFramework, TestRunner } from './src/utils/test-deps.js';
-import { DEFAULT_SOURCE_EXTENSIONS, walkSourceFiles } from './src/utils/walk-source-files.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -390,28 +390,6 @@ async function promptFilenameConvention(): Promise<
   });
 }
 
-async function resolveTailwindCssInitialPath(
-  projectDir: string,
-  detectedTools: string[]
-): Promise<string> {
-  if (detectedTools.includes('nextjs')) {
-    const nextCssCandidates: string[] = [
-      './src/app/globals.css',
-      './app/globals.css',
-    ];
-    for (const cssCandidate of nextCssCandidates) {
-      if (await fs.pathExists(path.join(projectDir, cssCandidate))) {
-        return cssCandidate;
-      }
-    }
-    return nextCssCandidates[0];
-  }
-  if (detectedTools.includes('vite')) {
-    return './src/index.css';
-  }
-  return './src/styles.css';
-}
-
 async function promptTailwindCSSFile({
   projectDir,
   detectedTools,
@@ -425,10 +403,7 @@ async function promptTailwindCSSFile({
 
   let cssPath: string | null = null;
   if (writeCSS) {
-    const initialCssPath: string = await resolveTailwindCssInitialPath(
-      projectDir,
-      detectedTools
-    );
+    const initialCssPath: string = await resolveTailwindCssPath(projectDir, detectedTools);
     const cssPathResult = await text({
       message: 'Where would you like to write the Tailwind CSS file?',
       initialValue: initialCssPath,
@@ -659,7 +634,12 @@ Continue?`,
         selectedTools = selectedToolsResult as string[];
       }
 
-      const detected: string[] = await detectProjectTools(resolvedDir);
+      const { framework, tools: detected } = await detectProject(resolvedDir);
+      if (selectedTools.includes('shadcn') && !framework.shadcn.supported) {
+        throw new UsageError(
+          `shadcn/ui has no official support for ${framework.name}; remove "shadcn" from the selected tools.`
+        );
+      }
 
       // --- Filename convention ---
       let filenameConvention: FilenameConvention | null = null;
@@ -733,14 +713,9 @@ Continue?`,
       // --- Build dependency list ---
       const extraDeps: string[] = [];
       if (huskySettings?.runTestsOnCommit && huskySettings.testRunner) {
-        const testFramework: TestFramework = detected.includes('nextjs')
-          ? 'nextjs'
-          : detected.includes('vite')
-            ? 'vite'
-            : 'generic';
         extraDeps.push(
           ...calculateTestDependencies(
-            testFramework,
+            framework.id,
             huskySettings.testRunner,
             detected.includes('typescript')
           )
@@ -819,13 +794,8 @@ Continue?`,
         // Scaffold the full test runner config if the user opted into tests during
         // husky setup and no config already exists.
         if (huskySettings?.runTestsOnCommit && huskySettings.testRunner) {
-          const testFramework: TestFramework = detected.includes('nextjs')
-            ? 'nextjs'
-            : detected.includes('vite')
-              ? 'vite'
-              : 'generic';
           const testFiles = await generateTestConfig({
-            framework: testFramework,
+            framework: framework.id,
             runner: huskySettings.testRunner,
             hasTs: detected.includes('typescript'),
             projectDir: resolvedDir,
@@ -849,7 +819,7 @@ Continue?`,
       if (selectedTools.includes('shadcn')) {
         consola.start('Configuring import aliases for Shadcn UI...');
         try {
-          const isVite = detected.includes('vite');
+          const isVite = framework.usesVite;
 
           const tsconfigPathsToUpdate = [
             path.join(resolvedDir, 'tsconfig.json'),
@@ -1010,20 +980,13 @@ const testCommand = new Command('test')
       }
 
       // --- Detect project tools ---
-      const detected = await detectProjectTools(resolvedDir);
+      const { framework: adapter, tools: detected } = await detectProject(resolvedDir);
       const hasTs = detected.includes('typescript');
-
-      // --- Auto-detect framework ---
-      let framework: TestFramework;
-      if (detected.includes('nextjs')) {
-        framework = 'nextjs';
-        consola.info(`Detected framework: ${bold('Next.js')}`);
-      } else if (detected.includes('vite')) {
-        framework = 'vite';
-        consola.info(`Detected framework: ${bold('Vite')}`);
+      const framework: TestFramework = adapter.id;
+      if (adapter.id === 'generic') {
+        consola.info('No supported framework detected — using generic setup.');
       } else {
-        framework = 'generic';
-        consola.info(`No Next.js or Vite config detected — using generic setup.`);
+        consola.info(`Detected framework: ${bold(adapter.name)}`);
       }
 
       // --- Select test runner ---
@@ -1162,11 +1125,10 @@ async function runFixFilenames(
     confirmMessage?: (renameCount: number) => string;
   }
 ): Promise<void> {
-  const extensions = options.extensions ?? DEFAULT_SOURCE_EXTENSIONS;
-
   consola.info(`Scanning ${bold(resolvedDir)} for source files (respecting .gitignore)...`);
-  const files = await walkSourceFiles(resolvedDir, extensions);
-  const plan = computeRenamePlan(files, convention);
+  const { files, plan } = await scanFilenames(resolvedDir, convention, {
+    extensions: options.extensions,
+  });
 
   consola.info(
     `Found ${files.length} candidate file(s) (${plan.unchanged.length} already conform to ${convention}).`
@@ -1271,9 +1233,8 @@ const fixFilenamesCommand = new Command('fix-filenames')
         const yes: boolean = (options?.yes ?? false) || check;
         const dryRun: boolean = options?.dryRun ?? false;
         const conventionFlag = options?.convention ? parseConvention(options.convention) : null;
-        const extensions = options?.include
-          ? parseExtensions(options.include)
-          : DEFAULT_SOURCE_EXTENSIONS;
+        // Without --include, the project's framework decides (adds .vue, ...).
+        const extensions = options?.include ? parseExtensions(options.include) : undefined;
         configureRun({ interactive: !yes, json });
 
         printBanner(

@@ -3,6 +3,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import { Node, Project } from 'ts-morph';
 import type { ArrayLiteralExpression, Expression, SourceFile } from 'ts-morph';
+import { resolveFramework } from '../frameworks/index.js';
 import { findExistingConfig } from '../utils/find-config.js';
 import { formatCode } from '../utils/format.js';
 import type { FilenameConvention, GeneratorOptions } from './types.js';
@@ -83,12 +84,22 @@ function findConfigArray(sourceFile: SourceFile): ArrayLiteralExpression | null 
   return null;
 }
 
+/** Splits framework entries into presets (anything that is not an object
+ * literal, e.g. `reactPlugin.configs.flat.recommended`) and object-literal
+ * blocks (`{ plugins: ... }`, `{ ignores: ... }`), keeping each group's
+ * order. Presets are placed before the TypeScript rules, blocks after. */
+function splitFrameworkEntries(entries: string[]): [string[], string[]] {
+  const presets: string[] = [];
+  const blocks: string[] = [];
+  for (const entry of entries) (entry.trimStart().startsWith('{') ? blocks : presets).push(entry);
+  return [presets, blocks];
+}
+
 export async function generateEslintConfig(
   options: GeneratorOptions
 ): Promise<[string, string][]> {
   const { enabledTools, detectedTools, settings, projectDir } = options;
   const hasTs = detectedTools.includes('typescript');
-  const hasNext = detectedTools.includes('nextjs');
   const hasPrettier = enabledTools.includes('prettier');
   const convention: FilenameConvention =
     settings.filenameConvention ?? 'KEBAB_CASE';
@@ -175,42 +186,30 @@ export async function generateEslintConfig(
     return [];
   }
 
-  // No existing config — generate fresh
+  // No existing config — generate fresh: shared base, then the framework's
+  // own rules, then TypeScript, Prettier, and the filename convention.
+  const framework = resolveFramework(detectedTools);
+  const hasReact = detectedTools.includes('react');
+  const contribution = framework.eslint({ hasTs, hasPrettier, hasReact });
+  const isReact = framework.ui === 'react' || hasReact;
+
   const importLines: string[] = [
     "import js from '@eslint/js';",
-    "import reactPlugin from 'eslint-plugin-react';",
-    "import reactHooksPlugin from 'eslint-plugin-react-hooks';",
+    ...contribution.imports,
     "import checkFile from 'eslint-plugin-check-file';",
   ];
-
   if (hasTs) importLines.push("import tseslint from 'typescript-eslint';");
-  if (hasNext)
-    importLines.push("import nextPlugin from '@next/eslint-plugin-next';");
   if (hasPrettier)
     importLines.push("import prettierConfig from 'eslint-config-prettier';");
 
-  const configEntries: string[] = [
-    'js.configs.recommended',
-    'reactPlugin.configs.flat.recommended',
-    // Every current scaffold (Vite, Next.js, CRA) uses the automatic JSX
-    // runtime — must come after `recommended` to override its
-    // `react-in-jsx-scope`/`jsx-uses-react` rules, which assume the old
-    // classic transform and otherwise flag every JSX-using file.
-    "reactPlugin.configs.flat['jsx-runtime']",
-    "reactHooksPlugin.configs.flat['recommended-latest']",
-  ];
-
+  // Framework entries that are plain `{ ignores }` / plugin blocks go after
+  // the TypeScript rules; preset configs go before them so TypeScript can
+  // refine them.
+  const configEntries: string[] = ['js.configs.recommended'];
+  const [presetEntries, laterEntries] = splitFrameworkEntries(contribution.entries);
+  configEntries.push(...presetEntries);
   if (hasTs) configEntries.push('...tseslint.configs.recommended');
-  if (hasNext) {
-    configEntries.push(
-      `{ plugins: { '@next/next': nextPlugin }, rules: { ...nextPlugin.configs.recommended.rules, ...nextPlugin.configs['core-web-vitals'].rules } }`,
-      // Matches what create-next-app's own template ignores — without this,
-      // ESLint lints Next's generated `.next/types/**` output too (verified
-      // against a real create-next-app project: `.next/types/validator.ts`
-      // got flagged with unrelated `no-explicit-any` errors).
-      `{ ignores: ['.next/**', 'out/**', 'build/**', 'next-env.d.ts'] }`
-    );
-  }
+  configEntries.push(...laterEntries);
   if (hasPrettier) configEntries.push('prettierConfig');
 
   // `projectService: true` alone requires every linted file to belong to a
@@ -224,10 +223,14 @@ export async function generateEslintConfig(
   // already covered by the tsconfig's own `**/*.ts` include, and
   // typescript-eslint errors if a file matches both real project and
   // fallback (verified against a real create-next-app project).
-  const settingsEntry = hasTs
-    ? `{ settings: { react: { version: 'detect' } }, languageOptions: { parserOptions: { projectService: { allowDefaultProject: ['*.config.js', '*.config.mjs', '*.config.cjs'] }, tsconfigRootDir: import.meta.dirname } } }`
-    : `{ settings: { react: { version: 'detect' } } }`;
-  configEntries.push(settingsEntry);
+  const settingsParts: string[] = [];
+  if (isReact) settingsParts.push(`settings: { react: { version: 'detect' } }`);
+  if (hasTs) {
+    settingsParts.push(
+      `languageOptions: { parserOptions: { projectService: { allowDefaultProject: ['*.config.js', '*.config.mjs', '*.config.cjs'] }, tsconfigRootDir: import.meta.dirname } }`
+    );
+  }
+  if (settingsParts.length > 0) configEntries.push(`{ ${settingsParts.join(', ')} }`);
 
   configEntries.push(
     `{ plugins: { 'check-file': checkFile }, rules: { 'check-file/filename-naming-convention': ['error', { '**/*': '${convention}' }, { ignoreMiddleExtensions: true }] } }`

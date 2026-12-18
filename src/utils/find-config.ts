@@ -1,5 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
+import { resolveFramework } from '../frameworks/index.js';
 
 export async function findExistingConfig(
   dir: string,
@@ -11,8 +12,17 @@ export async function findExistingConfig(
   return null;
 }
 
+/** The framework's preferred Tailwind CSS entry, without touching disk. */
 export function getDefaultTailwindCssPath(detectedTools: string[]): string {
-  if (detectedTools.includes('nextjs')) return './src/app/globals.css';
-  if (detectedTools.includes('vite')) return './src/index.css';
-  return './src/styles.css';
+  return resolveFramework(detectedTools).tailwind.cssCandidates[0];
+}
+
+/** The framework's Tailwind CSS entry that already exists in `projectDir`,
+ * falling back to its preferred path when none does. */
+export async function resolveTailwindCssPath(
+  projectDir: string,
+  detectedTools: string[]
+): Promise<string> {
+  const candidates = resolveFramework(detectedTools).tailwind.cssCandidates;
+  return (await findExistingConfig(projectDir, candidates)) ?? candidates[0];
 }

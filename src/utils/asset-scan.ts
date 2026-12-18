@@ -1,5 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
+import { ALL_OUTPUT_DIRS } from '../frameworks/index.js';
 import { resolveInsideProject } from './path-safety.js';
 import { DEFAULT_SOURCE_EXTENSIONS, walkSourceFiles } from './walk-source-files.js';
 
@@ -10,7 +11,8 @@ export const DEFAULT_ASSET_SOURCE_EXTENSIONS = [
   ...DEFAULT_SOURCE_EXTENSIONS, 'html', 'json', 'md', 'mdx', 'vue', 'svelte', 'astro',
 ];
 export const DEFAULT_ASSET_DIRS = ['public', 'static', 'assets'];
-export const DEFAULT_ASSET_EXCLUDES = ['.next', 'dist', 'build', '.graphify'];
+/** Build output of every supported framework, plus tool caches. */
+export const DEFAULT_ASSET_EXCLUDES = [...new Set(['.next', 'dist', 'build', '.graphify', ...ALL_OUTPUT_DIRS])];
 
 export type AssetUsage = {
   assetPath: string;

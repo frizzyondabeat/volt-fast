@@ -10,8 +10,8 @@ import {
   DEFAULT_ASSET_SOURCE_EXTENSIONS,
   gatherAssetUsage,
 } from '../utils/asset-scan.js';
-import { computeRenamePlan } from '../utils/rename-plan.js';
-import { DEFAULT_SOURCE_EXTENSIONS, walkSourceFiles } from '../utils/walk-source-files.js';
+import { scanFilenames } from '../commands/filename-plan.js';
+import { detectFramework, FRAMEWORKS } from '../frameworks/index.js';
 import { majorVersion, presentFiles, type ProjectContext } from './project-context.js';
 import type { Finding } from './types.js';
 
@@ -43,39 +43,37 @@ export const checkPackageJson: Check = async (ctx) => {
   return result({ code: 'PKG_OK', severity: 'pass', message: 'package.json is valid', file: 'package.json' });
 };
 
-const NEXT_CONFIGS = ['next.config.js', 'next.config.mjs', 'next.config.cjs', 'next.config.ts'];
-const VITE_CONFIGS = ['vite.config.js', 'vite.config.mjs', 'vite.config.cjs', 'vite.config.ts', 'vite.config.mts'];
-
 export const checkFramework: Check = async (ctx) => {
+  const framework = detectFramework({ rootEntries: ctx.rootEntries, dependencies: ctx.allDeps });
+  if (framework.id === 'generic') {
+    return {
+      findings: [
+        {
+          code: 'FRAMEWORK_UNKNOWN',
+          severity: 'info',
+          message: `No supported framework detected (supported: ${FRAMEWORKS.map((fw) => fw.name).join(', ')}); framework-specific checks are skipped.`,
+        },
+      ],
+      details: { framework: framework.id, frameworks: [] },
+    };
+  }
+
   const findings: Finding[] = [];
-  const frameworks: string[] = [];
-  for (const [name, dep, configs] of [
-    ['Next.js', 'next', NEXT_CONFIGS],
-    ['Vite', 'vite', VITE_CONFIGS],
-  ] as const) {
-    const config = presentFiles(ctx, [...configs])[0];
-    if (!config && !has(ctx, dep)) continue;
-    frameworks.push(name);
-    if (config && !has(ctx, dep)) {
-      findings.push({
-        code: 'FRAMEWORK_DEP_MISSING',
-        severity: 'warn',
-        message: `${config} exists but "${dep}" is not in package.json.`,
-        file: config,
-        fix: `Add ${dep} as a dependency.`,
-      });
-    } else {
-      findings.push({ code: 'FRAMEWORK_DETECTED', severity: 'pass', message: `${name} detected` });
-    }
-  }
-  if (frameworks.length === 0) {
+  const config = presentFiles(ctx, framework.detect.configFiles)[0];
+  const hasDep = framework.detect.dependencies.some((dep) => has(ctx, dep));
+  if (config && !hasDep) {
+    const dep = framework.detect.dependencies[0];
     findings.push({
-      code: 'FRAMEWORK_UNKNOWN',
-      severity: 'info',
-      message: 'No Next.js or Vite project detected; framework-specific checks are skipped.',
+      code: 'FRAMEWORK_DEP_MISSING',
+      severity: 'warn',
+      message: `${config} exists but "${dep}" is not in package.json.`,
+      file: config,
+      fix: `Add ${dep} as a dependency.`,
     });
+  } else {
+    findings.push({ code: 'FRAMEWORK_DETECTED', severity: 'pass', message: `${framework.name} detected` });
   }
-  return { findings, details: { frameworks } };
+  return { findings, details: { framework: framework.id, frameworks: [framework.name] } };
 };
 
 const LOCKFILES: Record<string, string> = {
@@ -533,8 +531,8 @@ export const checkFilenames: Check = async (ctx, options) => {
       message: 'No filename convention configured; pass --convention to check one.',
     });
   }
-  const files = await walkSourceFiles(ctx.dir, DEFAULT_SOURCE_EXTENSIONS);
-  const plan = computeRenamePlan(files, convention);
+  const framework = detectFramework({ rootEntries: ctx.rootEntries, dependencies: ctx.allDeps });
+  const { files, plan } = await scanFilenames(ctx.dir, convention, { framework });
   const findings: Finding[] = [];
   if (plan.renames.length > 0) {
     findings.push({

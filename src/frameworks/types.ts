@@ -1,0 +1,80 @@
+/**
+ * Framework adapters: everything Volt Fast needs to know about one
+ * framework, in one place. Commands and generators ask the detected adapter
+ * instead of branching on framework names, so supporting a new framework
+ * means adding one adapter file (plus tests) and registering it.
+ */
+
+export const TEST_RUNNERS = ['vitest', 'jest', 'cypress'] as const;
+export type TestRunner = (typeof TEST_RUNNERS)[number];
+
+/** Extensions every framework's source may use. */
+export const BASE_SOURCE_EXTENSIONS = ['ts', 'tsx', 'js', 'jsx', 'css', 'scss'];
+
+/** A file to write: [path relative to the project root, contents]. */
+export type FileEntry = [string, string];
+
+/** The component library a framework renders with. Drives the shared ESLint
+ * rules (React hooks rules only make sense for React, and so on). */
+export type UiLibrary = 'react' | null;
+
+export type EslintContext = {
+  hasTs: boolean;
+  hasPrettier: boolean;
+  /** The project depends on `react` (matters for the generic adapter). */
+  hasReact: boolean;
+};
+
+/** What a framework adds to a freshly generated eslint.config.mjs. */
+export type EslintContribution = {
+  /** Packages to install (may carry a version range: `pkg@^1`). */
+  packages: string[];
+  /** Import lines for eslint.config.mjs. */
+  imports: string[];
+  /** Config array entries (expressions), in order. */
+  entries: string[];
+};
+
+export type TailwindIntegration = {
+  /** Candidate CSS entry files, best guess first. The first one that exists
+   * is used; when none exists, the first is created. */
+  cssCandidates: string[];
+  /** Extra packages beyond `tailwindcss` itself. */
+  packages: string[];
+  /** Patches the framework's own config to load Tailwind. Returns the files
+   * to write (nothing when already configured or when there is no config). */
+  patchConfig?: (projectDir: string) => Promise<FileEntry[]>;
+};
+
+export type TestIntegration = {
+  /** Packages to install for `runner`. */
+  dependencies: (runner: TestRunner, hasTs: boolean) => string[];
+  /** Config and example files for `runner`. */
+  files: (runner: TestRunner, hasTs: boolean, projectDir: string) => Promise<FileEntry[]>;
+};
+
+export type FrameworkAdapter = {
+  /** Stable id, used in detection output, `--json`, and the MCP tools. */
+  id: string;
+  /** Human-readable name. */
+  name: string;
+  /** A project uses this framework when any config file exists at its root
+   * or any dependency is declared in package.json. Adapters are tried in
+   * registry order, most specific first. */
+  detect: { configFiles: string[]; dependencies: string[] };
+  /** True when the framework builds with Vite (and has a vite.config). */
+  usesVite: boolean;
+  ui: UiLibrary;
+  /** Component file extensions beyond ts/tsx/js/jsx/css/scss. */
+  sourceExtensions: string[];
+  /** Build output and cache folders that never hold source. */
+  outputDirs: string[];
+  /** Files whose names the framework requires (routes, special files), so
+   * `fix-filenames` must never rename them. Receives a POSIX relative path. */
+  isProtectedFile: (posixPath: string) => boolean;
+  tailwind: TailwindIntegration;
+  eslint: (ctx: EslintContext) => EslintContribution;
+  test: TestIntegration;
+  /** shadcn/ui only supports some frameworks officially. */
+  shadcn: { supported: boolean };
+};

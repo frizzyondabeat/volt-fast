@@ -30,8 +30,7 @@ import {
   type AssetScanPlan,
 } from '../utils/asset-scan.js';
 import { calculateDependencies } from '../utils/calculate-deps.js';
-import { computeRenamePlan } from '../utils/rename-plan.js';
-import { DEFAULT_SOURCE_EXTENSIONS, walkSourceFiles } from '../utils/walk-source-files.js';
+import { scanFilenames } from './filename-plan.js';
 
 /** `eslint@^9` -> `eslint`, `@scope/pkg@1` -> `@scope/pkg`. */
 export function packageName(spec: string): string {
@@ -122,8 +121,7 @@ export async function buildSetupCheckReport(input: {
 
   let filenameViolations = 0;
   if (settings.filenameConvention) {
-    const sourceFiles = await walkSourceFiles(projectDir, DEFAULT_SOURCE_EXTENSIONS);
-    const plan = computeRenamePlan(sourceFiles, settings.filenameConvention);
+    const { plan } = await scanFilenames(projectDir, settings.filenameConvention);
     filenameViolations = plan.renames.length;
     if (plan.renames.length > 0) {
       findings.push({
@@ -148,10 +146,9 @@ export async function buildSetupCheckReport(input: {
 export async function buildFixFilenamesReport(
   projectDir: string,
   convention: FilenameConvention,
-  extensions: string[] = DEFAULT_SOURCE_EXTENSIONS
+  extensions?: string[]
 ): Promise<CommandReport> {
-  const files = await walkSourceFiles(projectDir, extensions);
-  const plan = computeRenamePlan(files, convention);
+  const { files, plan } = await scanFilenames(projectDir, convention, { extensions });
   const findings: Finding[] = [
     ...plan.renames.map(
       (rename): Finding => ({

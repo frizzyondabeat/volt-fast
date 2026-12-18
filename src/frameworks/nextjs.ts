@@ -1,0 +1,277 @@
+/**
+ * Next.js adapter.
+ *
+ * Test setups follow the official guides:
+ *  Vitest  → https://nextjs.org/docs/app/guides/testing/vitest
+ *  Jest    → https://nextjs.org/docs/app/guides/testing/jest
+ *  Cypress → https://nextjs.org/docs/app/guides/testing/cypress (E2E)
+ */
+import { reactEslint, stem } from './shared.js';
+import type { FileEntry, FrameworkAdapter } from './types.js';
+
+// ---------------------------------------------------------------------------
+// Next.js + Vitest
+// Guide: https://nextjs.org/docs/app/guides/testing/vitest
+// ---------------------------------------------------------------------------
+async function nextjsVitest(hasTs: boolean): Promise<FileEntry[]> {
+  const configFilename = hasTs ? 'vitest.config.mts' : 'vitest.config.mjs';
+
+  const configContent = hasTs
+    ? `import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+import tsconfigPaths from 'vite-tsconfig-paths';
+
+export default defineConfig({
+  plugins: [tsconfigPaths(), react()],
+  test: {
+    environment: 'jsdom',
+  },
+});
+`
+    : `import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  test: {
+    environment: 'jsdom',
+  },
+});
+`;
+
+  const exampleTest = `import { expect, test } from 'vitest';
+import { render, screen } from '@testing-library/react';
+
+// Replace with your actual component import
+function Page() {
+  return <h1>Home</h1>;
+}
+
+test('Page', () => {
+  render(<Page />);
+  expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeDefined();
+});
+`;
+
+  return [
+    [configFilename, configContent],
+    [`__tests__/example.test.${hasTs ? 'tsx' : 'jsx'}`, exampleTest],
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Next.js + Jest
+// Guide: https://nextjs.org/docs/app/guides/testing/jest
+// ---------------------------------------------------------------------------
+async function nextjsJest(hasTs: boolean): Promise<FileEntry[]> {
+  const isTs = hasTs;
+
+  const jestConfig = isTs
+    ? `import type { Config } from 'jest';
+import nextJest from 'next/jest.js';
+
+const createJestConfig = nextJest({
+  // Point to the Next.js root so it can load next.config.js and .env files
+  dir: './',
+});
+
+const config: Config = {
+  coverageProvider: 'v8',
+  testEnvironment: 'jsdom',
+  setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
+};
+
+export default createJestConfig(config);
+`
+    : `const nextJest = require('next/jest');
+
+const createJestConfig = nextJest({
+  dir: './',
+});
+
+/** @type {import('jest').Config} */
+const config = {
+  coverageProvider: 'v8',
+  testEnvironment: 'jsdom',
+  setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],
+};
+
+module.exports = createJestConfig(config);
+`;
+
+  const jestSetup = isTs
+    ? `import '@testing-library/jest-dom';\n`
+    : `require('@testing-library/jest-dom');\n`;
+
+  const exampleTest = isTs
+    ? `import '@testing-library/jest-dom';
+import { render, screen } from '@testing-library/react';
+
+// Replace with your actual component import
+function Page() {
+  return <h1>Home</h1>;
+}
+
+describe('Page', () => {
+  it('renders a heading', () => {
+    render(<Page />);
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading).toBeInTheDocument();
+  });
+});
+`
+    : `import '@testing-library/jest-dom';
+import { render, screen } from '@testing-library/react';
+
+function Page() {
+  return <h1>Home</h1>;
+}
+
+describe('Page', () => {
+  it('renders a heading', () => {
+    render(<Page />);
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading).toBeInTheDocument();
+  });
+});
+`;
+
+  const configExt = isTs ? 'ts' : 'js';
+  const setupExt = isTs ? 'ts' : 'js';
+  const testExt = isTs ? 'tsx' : 'jsx';
+
+  return [
+    [`jest.config.${configExt}`, jestConfig],
+    [`jest.setup.${setupExt}`, jestSetup],
+    [`__tests__/example.test.${testExt}`, exampleTest],
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Next.js + Cypress (E2E)
+// Guide: https://nextjs.org/docs/app/guides/testing/cypress
+// ---------------------------------------------------------------------------
+async function nextjsCypress(hasTs: boolean): Promise<FileEntry[]> {
+  const ext = hasTs ? 'ts' : 'js';
+
+  const cypressConfig = `import { defineConfig } from 'cypress';
+
+export default defineConfig({
+  e2e: {
+    setupNodeEvents(on, config) {
+      // implement node event listeners here
+    },
+  },
+});
+`;
+
+  // cypress/support files are created by `cypress open` on first launch;
+  // we scaffold the minimal support file so the project works headlessly too.
+  const supportFile = `// cypress/support/e2e.${ext}
+// Put global config or imports here. This runs before every test.
+`;
+
+  const exampleSpec = `describe('Home page', () => {
+  it('should navigate to the home page', () => {
+    // Start from the index page
+    cy.visit('http://localhost:3000');
+    cy.get('h1').should('exist');
+  });
+});
+`;
+
+  return [
+    [`cypress.config.${ext}`, cypressConfig],
+    [`cypress/support/e2e.${ext}`, supportFile],
+    [`cypress/e2e/example.cy.${ext}`, exampleSpec],
+  ];
+}
+
+
+/** File names the App Router, Pages Router, and Next itself give meaning to.
+ * Renaming one breaks routing, so `fix-filenames` leaves them alone. */
+const NEXT_SPECIAL_FILES = new Set([
+  'page',
+  'layout',
+  'route',
+  'loading',
+  'error',
+  'global-error',
+  'global-not-found',
+  'template',
+  'not-found',
+  'forbidden',
+  'unauthorized',
+  'default',
+  'middleware',
+  'proxy',
+  'instrumentation',
+  'instrumentation-client',
+  'opengraph-image',
+  'twitter-image',
+  'icon',
+  'apple-icon',
+  'sitemap',
+  'robots',
+  'manifest',
+  'favicon',
+  '_app',
+  '_document',
+  '_error',
+  'next-env',
+]);
+
+export const nextjs: FrameworkAdapter = {
+  id: 'nextjs',
+  name: 'Next.js',
+  detect: {
+    configFiles: ['next.config.js', 'next.config.mjs', 'next.config.cjs', 'next.config.ts'],
+    dependencies: ['next'],
+  },
+  usesVite: false,
+  ui: 'react',
+  sourceExtensions: [],
+  outputDirs: ['.next', 'out'],
+  isProtectedFile: (posixPath) => NEXT_SPECIAL_FILES.has(stem(posixPath)),
+  tailwind: {
+    cssCandidates: ['./src/app/globals.css', './app/globals.css', './styles/globals.css'],
+    packages: [],
+  },
+  eslint: () => {
+    const react = reactEslint();
+    return {
+      packages: [...react.packages, '@next/eslint-plugin-next'],
+      imports: [...react.imports, "import nextPlugin from '@next/eslint-plugin-next';"],
+      entries: [
+        ...react.entries,
+        `{ plugins: { '@next/next': nextPlugin }, rules: { ...nextPlugin.configs.recommended.rules, ...nextPlugin.configs['core-web-vitals'].rules } }`,
+        // Matches create-next-app's own ignores. Without this, ESLint also
+        // lints Next's generated `.next/types/**` output.
+        `{ ignores: ['.next/**', 'out/**', 'build/**', 'next-env.d.ts'] }`,
+      ],
+    };
+  },
+  test: {
+    dependencies: (runner, hasTs) => {
+      if (runner === 'cypress') return ['cypress'];
+      if (runner === 'vitest') {
+        const deps = ['vitest', '@vitejs/plugin-react', 'jsdom', '@testing-library/react', '@testing-library/dom'];
+        if (hasTs) deps.push('vite-tsconfig-paths');
+        return deps;
+      }
+      // `next/jest` ships with `next` itself.
+      const deps = [
+        'jest',
+        'jest-environment-jsdom',
+        '@testing-library/react',
+        '@testing-library/dom',
+        '@testing-library/jest-dom',
+      ];
+      if (hasTs) deps.push('ts-node', '@types/jest');
+      return deps;
+    },
+    files: (runner, hasTs) =>
+      runner === 'vitest' ? nextjsVitest(hasTs) : runner === 'cypress' ? nextjsCypress(hasTs) : nextjsJest(hasTs),
+  },
+  shadcn: { supported: true },
+};
