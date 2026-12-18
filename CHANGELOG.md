@@ -2,7 +2,9 @@
 
 All notable changes to Volt Fast. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 1.4.0
+## 2.0.0-beta.0
+
+A beta of 2.0.0, published under the npm `beta` tag: install it with `npm install -D @frizzyondabeat/volt-fast@beta`. `npm install` without a tag still gets 1.3.0 until 2.0.0 is released. It is a major version because of the breaking changes below.
 
 Volt Fast now supports twelve frameworks, up from two, and can run unattended in CI.
 

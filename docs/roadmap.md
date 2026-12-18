@@ -49,7 +49,7 @@ Status: ✅ done · 🟡 partly done · ⬜ not started
 
 ## Multi-framework support
 
-Volt Fast was extended beyond Next.js and Vite one framework adapter per pull request, released in 1.4.0. See [frameworks.md](frameworks.md) for the design and the current support table.
+Volt Fast was extended beyond Next.js and Vite one framework adapter per pull request, released in 2.0.0 (beta first, as 2.0.0-beta.0). See [frameworks.md](frameworks.md) for the design and the current support table.
 
 | Phase | Scope | Status |
 |-------|-------|--------|
