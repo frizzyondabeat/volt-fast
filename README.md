@@ -35,8 +35,13 @@
   - [test](#volt-fast-test-projectdir)
   - [fix-filenames](#volt-fast-fix-filenames-projectdir)
   - [scan-assets](#volt-fast-scan-assets-projectdir)
+  - [doctor](#volt-fast-doctor-projectdir)
+- [CI usage: `--yes`, `--check`, and exit codes](#ci-usage---yes---check-and-exit-codes)
+- [JSON output](#json-output)
 - [What It Generates](#what-it-generates)
 - [Flags](#flags)
+- [MCP server](#mcp-server)
+- [Roadmap](#roadmap)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -53,7 +58,11 @@
 - Optionally initializes Shadcn UI with alias configuration
 - Scaffolds a test runner (Vitest or Jest) following the official framework guides
 - Finds static assets (images, fonts) under `public`/`static`/`assets` that no source file references, and can delete them with `--fix`
-- Non-interactive `--yes` mode for CI pipelines
+- `doctor`: a read-only health report of what is configured, missing, or inconsistent
+- Non-interactive `--yes` mode for CI pipelines: never prompts, defaults to the current directory
+- `--check` on every command: read-only validation that exits `1` when issues are found
+- `--json` machine-readable reports with a stable, documented schema
+- Strict flag validation: unknown or duplicate values fail before anything changes
 - `--dry-run` mode to preview all changes before writing
 
 ## Requirements
@@ -88,8 +97,9 @@ volt-fast setup
 
 Installs and configures frontend tooling into an existing project.
 
-- `projectdir` is optional — if omitted, the CLI prompts for the target directory
-- Prompts you to select from: Tailwind CSS, ESLint, Prettier, Husky, Commitlint, Shadcn UI
+- `projectdir` is optional — if omitted, the CLI prompts for the target directory (with `--yes` or `--check` it uses the current directory)
+- Prompts you to select from: Tailwind CSS, ESLint, Prettier, Husky, Commitlint, Shadcn UI (pass `--tools` to skip the prompt)
+- `--yes` without `--tools` enables everything **except Shadcn UI**: `shadcn init` is an interactive third-party CLI, so it is opt-in (`--tools eslint,prettier,shadcn`). When requested with `--yes`, it runs as `shadcn init --yes --defaults` with stdin closed
 - Detects your package manager and installs all required dependencies
 - Writes config files based on your selections and detected project type
 
@@ -104,6 +114,12 @@ Installs and configures frontend tooling into an existing project.
 7. For Shadcn: patches `tsconfig.json` paths + `vite.config`, then runs `shadcn@latest init`
 8. If a filename convention was chosen, the CLI also scans the project's existing source files and applies it (same rename + import-rewrite as [`fix-filenames`](#volt-fast-fix-filenames-projectdir)) — respects `--dry-run`
 
+**`setup --check`** reports, without changing anything, what `setup` would do for the selected tools (`--tools`, or the `--yes` defaults): dependencies missing from `package.json` and config files that would be created are issues (exit `1`). Filenames that would be renamed are also issues. A config file that exists but differs from what `setup` would generate is reported as `info` only, because teams customize their configs.
+
+```bash
+volt-fast setup ./my-app --check --tools eslint,prettier,husky
+```
+
 ---
 
 ### `volt-fast test [projectdir]`
@@ -112,7 +128,8 @@ Scaffolds a test runner into an existing project, following the official framewo
 
 - `projectdir` is optional — if omitted, the CLI prompts for the target directory
 - Auto-detects your framework (Next.js → Vite → generic Node)
-- Prompts you to choose Vitest or Jest
+- Prompts you to choose Vitest, Jest, or Cypress (or pass `--runner`; `--yes` defaults to Vitest)
+- `--check` reports whether a test runner is installed, configured, and wired to a `test` script
 - Aborts without overwriting if a runner config already exists
 
 **What it sets up by framework and runner:**
@@ -162,6 +179,9 @@ volt-fast fix-filenames ./my-app --convention kebab-case --dry-run
 
 # Apply non-interactively
 volt-fast fix-filenames ./my-app --convention kebab-case --yes
+
+# CI: fail (exit 1) if any file breaks the convention
+volt-fast fix-filenames ./my-app --convention kebab-case --check
 ```
 
 **Known limitation:** path-alias imports (e.g. `@/components/OldName`, from a tsconfig `paths` mapping) aren't guaranteed to be rewritten the same way relative imports are — the CLI flags any it can't confirm were updated so you can check them manually. Run with `--dry-run` first on anything you care about.
@@ -193,9 +213,126 @@ volt-fast scan-assets ./my-app
 
 # Delete unused assets non-interactively
 volt-fast scan-assets ./my-app --fix --yes
+
+# CI: fail (exit 1) if any asset is unused
+volt-fast scan-assets ./my-app --check
 ```
 
+**Deletion safety.** Before each file is deleted, `--fix` checks it again:
+
+- The path must be relative and inside the project. Absolute paths, `..` segments, and symlinked directories that lead outside are refused.
+- It must be a regular file. Symlinks and directories are refused, so a link's target is never touched.
+- It must be unchanged since the scan. A file whose size or modification time changed after the scan is kept and reported. A file that disappeared is reported as already gone.
+
+`--dir` and `--exclude` only accept paths relative to the project, without `..`. `--exclude` adds to the default excludes; it does not replace them.
+
 **Known limitation:** matching is by filename only, not full path — two different assets that happen to share a name in different directories are indistinguishable to the scanner and will both be reported as used if either one is referenced. Always review the report before running `--fix`.
+
+### `volt-fast doctor [projectdir]`
+
+Inspects a project and reports what is configured, missing, or inconsistent. It is read-only: it never writes, installs, renames, or deletes anything, and it never prompts. `projectdir` defaults to the current directory.
+
+```bash
+volt-fast doctor ./my-app
+volt-fast doctor ./my-app --json
+volt-fast doctor ./my-app --convention kebab-case
+```
+
+```text
+WARN   14 asset(s) appear unused.
+       fix: volt-fast scan-assets . (review, then --fix)
+WARN   .husky/pre-commit runs "lint", which is not a package.json script. (.husky/pre-commit)
+WARN   3 file(s) violate the KEBAB_CASE filename convention.
+INFO   Prettier is not configured.
+PASS   TypeScript configuration detected (tsconfig.json)
+
+Issues found. 0 error(s), 3 warning(s), 1 info, 1 passed
+```
+
+| Area | What it checks |
+|------|----------------|
+| `package.json` | present and valid JSON |
+| Framework | Next.js / Vite detected; config present without its dependency |
+| Package manager | lockfiles from several managers; `packageManager` field disagreeing with the lockfile; no lockfile |
+| TypeScript | `tsconfig.json` parses (comments and trailing commas allowed); `typescript` installed |
+| ESLint | config present without `eslint`; several configs; legacy `.eslintrc*` on ESLint 9+; missing `lint` script |
+| Prettier | config present without `prettier`; several configs |
+| Tailwind CSS | config present without `tailwindcss`; Tailwind 3 without a config |
+| Test runner | Vitest, Jest, Cypress, Playwright: config without dependency, missing or placeholder `test` script |
+| Husky | `.husky` without `husky` or vice versa; missing `prepare` script; hooks calling scripts that do not exist; `commitlint` hook without `@commitlint/cli` |
+| Dependencies | package in both `dependencies` and `devDependencies`; declared but not installed |
+| Filenames | files violating the convention from `--convention`, or the one in your `eslint.config` (`eslint-plugin-check-file`) |
+| Assets | unused static assets (same engine as `scan-assets`) |
+
+Each finding has a stable `code` (for example `HUSKY_HOOK_SCRIPT_MISSING`), a `severity`, a `message`, and optionally a `file` and a `fix`. Severities:
+
+- `error`: something is broken. It counts as an issue.
+- `warn`: something is missing or inconsistent. It counts as an issue.
+- `info`: worth knowing, but not counted.
+- `pass`: a healthy check.
+
+`doctor` exits `1` when there is any `error` or `warn` finding.
+
+## CI usage: `--yes`, `--check`, and exit codes
+
+Every command exits with:
+
+| Code | Meaning |
+|------|---------|
+| `0` | Success; in `--check` mode, no issues found |
+| `1` | Issues found (only `--check`, `--json`, and `doctor` return this) |
+| `2` | Invalid usage (unknown flag, bad value, missing directory) or an execution failure |
+
+Behavior in CI and other non-interactive environments:
+
+- **`--yes` never prompts.** Missing values fall back to documented defaults, and the project directory defaults to the current directory.
+- **A missing `--yes` fails instead of hanging.** Without `--yes`, a prompt that cannot be shown (stdin is not a terminal) stops the command with exit code `2` and a message naming the missing input.
+- **Flags are validated before anything changes.** Unknown values in `--tools`, `--include`, `--dir`, `--exclude`, `--convention`, or `--runner` fail with exit `2` and list the valid values. Duplicate entries and empty entries fail the same way.
+- **Contradictory flags are rejected.** `--check` and `--json` are read-only, so combining either with `--fix` or `--dry-run` is an error.
+- **`--check` is read-only.** It never writes files, installs packages, renames files, or deletes assets.
+
+```yaml
+# .github/workflows/quality.yml (excerpt)
+- run: npx @frizzyondabeat/volt-fast doctor
+- run: npx @frizzyondabeat/volt-fast fix-filenames --check --convention kebab-case
+- run: npx @frizzyondabeat/volt-fast scan-assets --check
+```
+
+## JSON output
+
+`--json` is available on `doctor`, and on `setup`, `test`, `fix-filenames`, and `scan-assets`, where it implies `--check`. Only the JSON document is written to stdout. Logs, progress, and the banner go to stderr, so `volt-fast doctor --json > report.json` is safe.
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "scan-assets",
+  "projectDir": "/abs/path/to/project",
+  "ok": false,
+  "exitCode": 1,
+  "issues": [
+    {
+      "code": "ASSET_UNUSED",
+      "severity": "warn",
+      "message": "Not referenced anywhere in source",
+      "file": "public/old-banner.png"
+    }
+  ],
+  "passed": [],
+  "summary": { "errors": 0, "warnings": 1, "info": 0, "passed": 0, "scanned": 12, "unused": ["public/old-banner.png"] }
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `schemaVersion` | `1`; only bumped on a breaking change to this shape |
+| `command` | The command that produced the report |
+| `projectDir` | Absolute project path |
+| `ok` / `exitCode` | `ok` is `true` when `exitCode` is `0`; `exitCode` matches the process exit code |
+| `issues` | Findings with severity `error`, `warn`, or `info`, sorted by severity and then by code |
+| `passed` | Healthy checks (`doctor` only; empty for other commands) |
+| `summary` | Counts (`errors`, `warnings`, `info`, `passed`) plus command-specific details: for example `unused` and `dynamicMaybe` for `scan-assets`, `renames` and `conflicts` for `fix-filenames`, `missingDependencies` and `files` for `setup`, `unusedAssets` and `filenameViolations` for `doctor` |
+
+Each finding is `{ code, severity, message, file?, fix? }`.
 
 ## What It Generates
 
@@ -224,13 +361,26 @@ volt-fast scan-assets ./my-app --fix --yes
 
 ## Flags
 
-`setup` and `test` support:
+`setup` supports:
 
 | Flag | Description |
 |------|-------------|
-| `--yes` | Non-interactive mode; skips all prompts and uses defaults (all tools, Vitest, kebab-case) |
-| `--tools <csv>` | Comma-separated list of tools to configure, used with `--yes` (e.g. `--tools eslint,prettier,husky`) |
+| `--yes` | Non-interactive mode; skips all prompts and uses defaults (all tools except Shadcn, kebab-case, current directory) |
+| `--tools <csv>` | Tools to configure: `tailwind`, `eslint`, `prettier`, `husky`, `commitlint`, `shadcn` (skips the tools prompt; unknown values are rejected) |
+| `--convention <convention>` | Filename convention for ESLint: `kebab-case`, `PascalCase`, `camelCase`, `snake_case` |
 | `--dry-run` | Runs the full pipeline but writes no files and executes no commands |
+| `--check` | Read-only: report what `setup` would change; exit `1` if anything is missing |
+| `--json` | Print the `--check` report as JSON (implies `--check`) |
+
+`test` supports:
+
+| Flag | Description |
+|------|-------------|
+| `--yes` | Non-interactive mode; auto-detects the framework and uses `--runner` (default Vitest) |
+| `--runner <runner>` | `vitest`, `jest`, or `cypress` (skips the runner prompt) |
+| `--dry-run` | Writes no files and executes no commands |
+| `--check` | Read-only: exit `1` if no test runner is configured and wired to a `test` script |
+| `--json` | Print the `--check` report as JSON (implies `--check`) |
 
 `fix-filenames` supports:
 
@@ -240,17 +390,43 @@ volt-fast scan-assets ./my-app --fix --yes
 | `--include <csv>` | Comma-separated extensions to scan (default: `ts,tsx,js,jsx,css,scss`) |
 | `--yes` | Non-interactive mode; uses `--convention` (default kebab-case) and skips the confirmation |
 | `--dry-run` | Computes and prints the rename plan without touching disk |
+| `--check` | Read-only: one issue per file that breaks the convention or would collide; exit `1` if any |
+| `--json` | Print the `--check` report as JSON (implies `--check`) |
 
 `scan-assets` supports:
 
 | Flag | Description |
 |------|-------------|
-| `--dir <csv>` | Comma-separated asset directories to scan (default: `public,static,assets`, whichever exist) |
-| `--exclude <csv>` | Comma-separated extra directories to exclude (default: `.next,dist,build,.graphify`) |
+| `--dir <csv>` | Comma-separated asset directories to scan, relative to the project (default: `public,static,assets`, whichever exist) |
+| `--exclude <csv>` | Comma-separated directories to exclude, added to the defaults (`.next,dist,build,.graphify`) |
 | `--include <csv>` | Comma-separated asset extensions to scan |
 | `--fix` | Delete unused assets after confirmation |
 | `--yes` | Non-interactive mode; skips prompts and the confirmation |
 | `--dry-run` | Prints the report without deleting anything |
+| `--check` | Read-only: exit `1` if any asset is unused (dynamic matches are `info`, not issues) |
+| `--json` | Print the report as JSON (implies `--check`) |
+
+`doctor` supports:
+
+| Flag | Description |
+|------|-------------|
+| `--convention <convention>` | Filename convention to check (default: read from `eslint.config`) |
+| `--json` | Print the report as JSON |
+
+## MCP server
+
+`volt-fast-mcp` is an MCP server that exposes Volt Fast to AI agents over stdio. All of its tools are advisory or read-only, and none of them writes to disk.
+
+| Tool | Description |
+|------|-------------|
+| `detect_project` | Framework, package manager, and toolchain of a directory |
+| `plan_setup` | Config file contents and the install command for a set of tools |
+| `plan_test_setup` | Test runner configs, scripts, and the install command |
+| `doctor_project` | The `doctor` report: structured findings with stable codes |
+
+## Roadmap
+
+Planned work toward making Volt Fast a project quality and maintenance assistant is tracked in [docs/roadmap.md](docs/roadmap.md).
 
 ## Contributing
 

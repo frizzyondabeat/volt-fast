@@ -11,6 +11,7 @@ import {
   generateTailwindConfig,
   generateTestConfig,
 } from './src/generators/index.js';
+import { runDoctor } from './src/diagnostics/doctor.js';
 import type { GeneratorOptions, HuskySettings } from './src/generators/types.js';
 import { calculateDependencies } from './src/utils/calculate-deps.js';
 import { detectPackageManager, detectProjectTools } from './src/utils/detect-project.js';
@@ -39,6 +40,7 @@ const server = new McpServer({
     'Tools: • detect_project — inspect a directory to identify its framework, package manager, and TypeScript usage. ' +
     '• plan_setup — generate all config file contents and the exact install command for any combination of tools. ' +
     '• plan_test_setup — generate test runner configs, package.json scripts, and the install command for Vitest, Jest, or Cypress. ' +
+    '• doctor_project — read-only health report: what is configured, missing, or inconsistent, as structured findings. ' +
     'All tools are advisory: they return file contents and commands for you to apply — nothing is written to disk.',
   websiteUrl: 'https://voltfast.dev',
   icons: [
@@ -302,6 +304,30 @@ server.registerTool(
           ),
         },
       ],
+    };
+  }
+);
+
+// ─── Tool 4: doctor_project ────────────────────────────────────────────────
+
+server.registerTool(
+  'doctor_project',
+  {
+    description:
+      'Read-only project health check (same engine as `volt-fast doctor`). Inspects package.json, framework, package manager and lockfiles, TypeScript, ESLint, Prettier, Tailwind, test runner, Husky hooks, dependency declarations, filename-convention violations, and unused static assets. Returns findings with a stable code, severity (error | warn | info | pass), message, optional file, and optional fix. Never writes to disk.',
+    inputSchema: {
+      projectDir: z.string().describe('Absolute path to the project directory to inspect'),
+      convention: z
+        .enum(['KEBAB_CASE', 'PASCAL_CASE', 'CAMEL_CASE', 'SNAKE_CASE'])
+        .optional()
+        .describe('Filename convention to check. Read from eslint.config when omitted.'),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ projectDir, convention }) => {
+    const report = await runDoctor(projectDir, { convention });
+    return {
+      content: [{ type: 'text' as const, text: JSON.stringify(report, null, 2) }],
     };
   }
 );
