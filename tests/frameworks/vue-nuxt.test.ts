@@ -72,7 +72,7 @@ describe('Vue', () => {
     expect(calculateTestDependencies('vue', 'vitest', true)).toEqual(['vitest', '@vue/test-utils', 'jsdom']);
     expect(() => calculateTestDependencies('vue', 'jest', true)).toThrow(/Supported runners: vitest, cypress/);
     const files = await vue.test.files('vitest', true, makeProject({ 'vite.config.ts': 'export default {}' }));
-    expect(files.find(([f]) => f === 'vitest.config.ts')![1]).toContain("import viteConfig from './vite.config.ts';");
+    expect(files.find(([f]) => f === 'vitest.config.ts')![1]).toContain("import viteConfig from './vite.config';");
     const cypress = await vue.test.files('cypress', true, makeProject());
     expect(cypress.find(([f]) => f === 'cypress.config.ts')![1]).toContain("framework: 'vue'");
   });

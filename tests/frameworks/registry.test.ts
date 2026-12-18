@@ -80,6 +80,12 @@ describe('registry lookups', () => {
 /** Paths that some framework protects, and look-alikes that none does. */
 const PROTECTION_SAMPLES = [
   'src/app/page.tsx',
+  // Next.js names only count where Next looks for them.
+  'src/icon.tsx',
+  'src/components/page.tsx',
+  'lib/middleware.ts',
+  'middleware.ts',
+  'next-env.d.ts',
   'app/blog/[slug]/layout.tsx',
   'src/proxy.ts',
   'app/opengraph-image.tsx',
