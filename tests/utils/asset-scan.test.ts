@@ -88,3 +88,21 @@ describe('computeAssetScanPlan', () => {
     expect(plan.used).toEqual(['public/other/logo.webp']);
   });
 });
+
+describe('assets requested by convention', () => {
+  it('never marks /favicon.ico or apple-touch-icon files unused (regression)', () => {
+    const assets = [
+      'public/favicon.ico',
+      'public/apple-touch-icon.png',
+      'static/apple-touch-icon-180x180.png',
+      'public/images/favicon.ico',
+      'public/logo.png',
+    ];
+    const plan = computeAssetScanPlan(assets, new Map());
+    expect(plan.used.sort()).toEqual(
+      ['public/apple-touch-icon.png', 'public/favicon.ico', 'static/apple-touch-icon-180x180.png'].sort()
+    );
+    // Only the root of a public folder counts.
+    expect(plan.unused.sort()).toEqual(['public/images/favicon.ico', 'public/logo.png']);
+  });
+});

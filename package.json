@@ -1,7 +1,7 @@
 {
   "name": "@frizzyondabeat/volt-fast",
-  "version": "1.3.0",
-  "description": "a CLI tool for initial project setups and configurations including essential hooks and scripts",
+  "version": "2.0.0-beta.0",
+  "description": "A CLI that adds Tailwind CSS, ESLint, Prettier, Husky, Commitlint and test runners to an existing project, adapted to its framework: Next.js, Vite, Astro, Vue, Nuxt, Svelte, SvelteKit, Angular, React Router, Solid and SolidStart",
   "type": "module",
   "bin": {
     "volt-fast": "./dist/cli.js",
@@ -40,7 +40,18 @@
     "typescript",
     "react",
     "javascript",
-    "cli-tool"
+    "cli-tool",
+    "astro",
+    "vue",
+    "nuxt",
+    "svelte",
+    "sveltekit",
+    "angular",
+    "react-router",
+    "solid",
+    "solidstart",
+    "eslint",
+    "prettier"
   ],
   "author": "Efeoghene Omonigho <omonigho.efeoghene@outlook.com> (https://efeoghene-omonigho.vercel.app)",
   "license": "ISC",

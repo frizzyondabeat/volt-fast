@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import consola from 'consola';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import {
@@ -23,8 +24,19 @@ import {
   type TestRunner,
 } from './src/utils/test-deps.js';
 
+// stdout carries the JSON-RPC stream: any log line written there corrupts
+// it, so the generators' logs go to stderr, where MCP clients show them.
+consola.options.stdout = process.stderr;
+
 const _req = createRequire(import.meta.url);
-const { version } = _req('../package.json') as { version: string };
+// As in the CLI: a missing package.json must not stop the server starting.
+const version = ((): string => {
+  try {
+    return (_req('../package.json') as { version: string }).version;
+  } catch {
+    return 'unknown';
+  }
+})();
 
 function buildInstallCommand(pm: string, packages: string[]): string {
   if (packages.length === 0) return '';
@@ -270,7 +282,7 @@ server.registerTool(
     if (!inputFramework) framework = detection.framework.id;
 
     const packages = calculateTestDependencies(framework, runner as TestRunner, hasTs);
-    const scripts = testScripts(runner as TestRunner);
+    const scripts = testScripts(runner as TestRunner, framework);
     const configs = await generateTestConfig({
       framework,
       runner: runner as TestRunner,

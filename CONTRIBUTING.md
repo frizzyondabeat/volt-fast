@@ -46,6 +46,8 @@ For anything beyond a small fix (new flag, new generator, behavior change), open
 - Fill out the PR template
 - Link the issue it resolves, if any
 - Make sure CI (`typecheck`, `test`, `build`) passes — it runs automatically on every PR
+- Add user-facing changes to the unreleased section of [CHANGELOG.md](CHANGELOG.md), and call out anything breaking
+- Merging a version bump to `main` publishes to npm automatically, so bump `version` in `package.json` only in a release PR. A prerelease version (`2.1.0-beta.0`) is published under its own dist-tag (`beta`); `latest` only moves for stable versions. Promote a tested beta with `npm dist-tag add @frizzyondabeat/volt-fast@<version> latest`, or release the stable version
 - A maintainer will review and may ask for changes; once approved, it'll be squash-merged
 
 ## Reporting bugs / requesting features
