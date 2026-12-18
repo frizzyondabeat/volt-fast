@@ -78,6 +78,8 @@ export function presentFiles(ctx: ProjectContext, candidates: string[]): string[
 /** Major version from a semver range such as `^9.1.0` or `~4`; null when
  * the range is not a plain version (`latest`, `workspace:*`, git URLs...). */
 export function majorVersion(range: string | undefined): number | null {
-  const match = range?.match(/^\s*[\^~>=v]*\s*(\d+)/);
+  // An npm alias (`npm:typescript@~7.0.2`) carries the range after the name.
+  const spec = range?.replace(/^\s*npm:(@[^/]+\/)?[^@]+@/, '');
+  const match = spec?.match(/^\s*[\^~>=v]*\s*(\d+)/);
   return match ? Number(match[1]) : null;
 }

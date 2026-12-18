@@ -84,12 +84,6 @@ export function sourceExtensionsFor(framework: FrameworkAdapter): string[] {
   return [...new Set([...BASE_SOURCE_EXTENSIONS, ...framework.sourceExtensions])];
 }
 
-/** Build output and cache folders of every known framework. They never hold
- * source, so the asset scanner skips them whatever the project uses. */
-export const ALL_OUTPUT_DIRS: readonly string[] = [
-  ...new Set([...FRAMEWORKS.flatMap((fw) => fw.outputDirs), ...generic.outputDirs]),
-];
-
 /** Throws a UsageError when `framework` has no setup for `runner`. */
 export function assertRunnerSupported(framework: FrameworkAdapter, runner: TestRunner): void {
   if (!framework.test.runners.includes(runner)) {

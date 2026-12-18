@@ -188,9 +188,9 @@ export default defineConfig({
 }
 
 
-/** File names the App Router, Pages Router, and Next itself give meaning to.
- * Renaming one breaks routing, so `fix-filenames` leaves them alone. */
-const NEXT_SPECIAL_FILES = new Set([
+/** File conventions of the App Router, meaningful only under `app/`.
+ * https://nextjs.org/docs/app/api-reference/file-conventions */
+const APP_ROUTER_FILES = new Set([
   'page',
   'layout',
   'route',
@@ -203,10 +203,6 @@ const NEXT_SPECIAL_FILES = new Set([
   'forbidden',
   'unauthorized',
   'default',
-  'middleware',
-  'proxy',
-  'instrumentation',
-  'instrumentation-client',
   'opengraph-image',
   'twitter-image',
   'icon',
@@ -215,11 +211,21 @@ const NEXT_SPECIAL_FILES = new Set([
   'robots',
   'manifest',
   'favicon',
-  '_app',
-  '_document',
-  '_error',
-  'next-env',
 ]);
+
+/** Files Next finds by name at the project root or in `src/`. */
+const ROOT_FILES = new Set(['middleware', 'proxy', 'instrumentation', 'instrumentation-client']);
+
+/** Renaming one of these breaks routing or Next's file conventions. Each
+ * name only counts where Next looks for it, so `components/icon.tsx` is an
+ * ordinary file. */
+function isNextProtected(posixPath: string): boolean {
+  const name = stem(posixPath);
+  if (/^(src\/)?app\//.test(posixPath) && APP_ROUTER_FILES.has(name)) return true;
+  if (/^(src\/)?[^/]+$/.test(posixPath) && ROOT_FILES.has(name)) return true;
+  if (/^(src\/)?pages\/(_app|_document|_error)\.[^/]+$/.test(posixPath)) return true;
+  return posixPath === 'next-env.d.ts';
+}
 
 export const nextjs: FrameworkAdapter = {
   id: 'nextjs',
@@ -233,10 +239,17 @@ export const nextjs: FrameworkAdapter = {
   sourceExtensions: [],
   outputDirs: ['.next', 'out', 'build'],
   lintIgnores: ['next-env.d.ts'],
-  protectedGlobs: [`**/{${[...NEXT_SPECIAL_FILES].join(',')}}.*`, 'pages/**', 'src/pages/**'],
+  protectedGlobs: [
+    `app/**/{${[...APP_ROUTER_FILES].join(',')}}.*`,
+    `src/app/**/{${[...APP_ROUTER_FILES].join(',')}}.*`,
+    `{${[...ROOT_FILES].join(',')}}.*`,
+    `src/{${[...ROOT_FILES].join(',')}}.*`,
+    'pages/**',
+    'src/pages/**',
+    'next-env.d.ts',
+  ],
   // Pages Router files are routes too: their file name is the URL.
-  isProtectedFile: (posixPath) =>
-    NEXT_SPECIAL_FILES.has(stem(posixPath)) || /^(src\/)?pages\//.test(posixPath),
+  isProtectedFile: (posixPath) => isNextProtected(posixPath) || /^(src\/)?pages\//.test(posixPath),
   tailwind: {
     cssCandidates: ['./src/app/globals.css', './app/globals.css', './styles/globals.css'],
     // https://tailwindcss.com/docs/installation/framework-guides/nextjs

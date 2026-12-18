@@ -21,6 +21,7 @@ import {
   patchViteConfigForTailwind,
   stem,
   VITE_CONFIGS,
+  vitestConfigExtendingVite,
 } from './shared.js';
 import type { EslintContribution, FileEntry, FrameworkAdapter } from './types.js';
 
@@ -42,21 +43,18 @@ function svelteEslint(hasTs: boolean): EslintContribution {
 async function svelteVitest(projectDir: string, hasTs: boolean): Promise<FileEntry[]> {
   const viteConfig = await firstExisting(projectDir, VITE_CONFIGS);
   const ext = hasTs ? 'ts' : 'js';
-  const config = `import { svelteTesting } from '@testing-library/svelte/vite';
-import { defineConfig, mergeConfig } from 'vitest/config';
-${viteConfig ? `import viteConfig from './${viteConfig.replace(/\.(ts|mts)$/, '')}';\n` : ''}
-export default mergeConfig(
-  ${viteConfig ? 'viteConfig' : '{}'},
-  defineConfig({
-    // svelteTesting() resolves Svelte's browser build and cleans up after
-    // each test.
-    plugins: [svelteTesting()],
-    test: {
-      environment: 'jsdom',
-    },
-  }),
-);
-`;
+  // svelteTesting() resolves Svelte's browser build and cleans up after
+  // each test.
+  const body = `{
+  plugins: [svelteTesting()],
+  test: {
+    environment: 'jsdom',
+  },
+}`;
+  const svelteTestingImport = "import { svelteTesting } from '@testing-library/svelte/vite';";
+  const config = viteConfig
+    ? vitestConfigExtendingVite({ viteConfigFile: viteConfig, ts: hasTs, imports: [svelteTestingImport], body })
+    : `${svelteTestingImport}\nimport { defineConfig } from 'vitest/config';\n\nexport default defineConfig(${body});\n`;
   return [
     [`vitest.config.${ext}`, config],
     [
