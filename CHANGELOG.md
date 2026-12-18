@@ -36,9 +36,13 @@ Volt Fast now supports twelve frameworks, up from two, and can run unattended in
 ### Fixed
 
 - `setup --yes` and `test --yes` no longer ask "Continue?" before installing, so they run in CI.
-- Next.js projects get Tailwind CSS 4 through `@tailwindcss/postcss`.
+- Next.js projects get Tailwind CSS 4 through `@tailwindcss/postcss`. Existing PostCSS configs are patched safely: arrays of plugins stay arrays, a Tailwind 3 `tailwindcss` entry is replaced, and text inside comments is never matched or edited.
+- Generated `vitest.config` files work with function-form Vite configs (`defineConfig(({ mode }) => ...)`), and pass strict type-checking.
+- `fix-filenames` protects Next.js special names only where Next looks for them, so `src/components/icon.tsx` is renamed like any other file.
 - Generated ESLint configs ignore build output (`dist/`, `.next/`, ...) and no longer need type information.
 - The MCP server no longer writes generator log lines to stdout, where they corrupted the JSON-RPC stream.
+- `scan-assets` skips only the detected framework's build output, at the project root. Before, every framework's output folder names were skipped everywhere, which could hide the only reference to an image (for example in `src/out/`), so `--fix` would delete it.
+- `scan-assets` never reports `favicon.ico` or `apple-touch-icon*.png` at the root of `public/` or `static/` as unused. Browsers request them by convention, with no reference in source, so `--fix` used to delete them.
 - `scan-assets --fix` checks each file again right before deleting it. It refuses paths that lead outside the project and symlinks, and keeps files that changed since the scan.
 
 ### Known limitations

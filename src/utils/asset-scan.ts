@@ -43,6 +43,15 @@ function dirAndStem(assetPath: string): { dir: string; stem: string } {
   return { dir, stem };
 }
 
+/** Files browsers and platforms request by URL convention, with no
+ * reference in source: `/favicon.ico` and the `apple-touch-icon` family,
+ * served from the root of a public folder. */
+const IMPLICIT_ASSETS = /^(public|static)\/(favicon\.ico|apple-touch-icon(-precomposed)?(-\d+x\d+)?\.png)$/i;
+
+export function isImplicitlyRequested(assetPath: string): boolean {
+  return IMPLICIT_ASSETS.test(assetPath);
+}
+
 /** Pure: given the full list of asset paths and per-asset usage evidence
  * (already gathered), categorizes each asset. Never resolves ambiguity
  * toward `unused` — that's the only bucket `--fix` deletes. */
@@ -57,7 +66,7 @@ export function computeAssetScanPlan(
 
   for (const asset of assets) {
     const info = usage.get(asset);
-    if (info && info.directHitFiles.length > 0) {
+    if ((info && info.directHitFiles.length > 0) || isImplicitlyRequested(asset)) {
       used.push(asset);
       continue;
     }
