@@ -77,6 +77,36 @@ describe('registry lookups', () => {
   });
 });
 
+/** Paths that some framework protects, and look-alikes that none does. */
+const PROTECTION_SAMPLES = [
+  'src/app/page.tsx',
+  'app/blog/[slug]/layout.tsx',
+  'src/proxy.ts',
+  'app/opengraph-image.tsx',
+  'pages/AboutUs.tsx',
+  'src/pages/api/get-user.ts',
+  'src/pages/index.astro',
+  'src/components/[Id].astro',
+  'src/middleware.ts',
+  'src/env.d.ts',
+  'src/content.config.ts',
+  'src/actions/index.ts',
+  'app/pages/AboutUs.vue',
+  // Lowercase-only names: Node's matchesGlob ignores case on macOS, ESLint does not.
+  'layouts/main.vue',
+  'app/middleware/Auth.ts',
+  'plugins/01.init.ts',
+  'server/api/Hello.ts',
+  'app.vue',
+  'app/error.vue',
+  'app.config.ts',
+  'src/components/MyCard.vue',
+  'src/lib/FormatDate.ts',
+  'src/components/pages/MyCard.astro',
+  'src/page-header.tsx',
+  'src/actions/send-mail.ts',
+];
+
 // Every adapter, current and future, must satisfy these.
 describe.each([...FRAMEWORKS, generic].map((fw) => [fw.id, fw] as [string, FrameworkAdapter]))(
   'adapter contract: %s',
@@ -85,6 +115,13 @@ describe.each([...FRAMEWORKS, generic].map((fw) => [fw.id, fw] as [string, Frame
       expect(fw.name).toBeTruthy();
       expect(fw.tailwind.cssCandidates.length).toBeGreaterThan(0);
       for (const dir of fw.outputDirs) expect(dir).not.toMatch(/^\/|\.\./);
+    });
+
+    it('protectedGlobs (for the ESLint rule) match exactly the files isProtectedFile protects', () => {
+      for (const sample of PROTECTION_SAMPLES) {
+        const byGlob = fw.protectedGlobs.some((glob) => path.posix.matchesGlob(sample, glob));
+        expect(byGlob, `${fw.id}: ${sample}`).toBe(fw.isProtectedFile(sample));
+      }
     });
 
     it('lists at least one runner, all known', () => {

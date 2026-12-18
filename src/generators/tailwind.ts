@@ -34,7 +34,7 @@ export async function generateTailwindConfig(
       results.push([cssPath, `${tailwindImport}\n\n${existingContent}`]);
     } else {
       results.push([cssPath, await formatCode(`${tailwindImport}\n`, 'css')]);
-      consola.info(
+      if (!resolveFramework(options.detectedTools).tailwind.registersCss) consola.info(
         `${cssPath} will be created. Import it from your root layout or entry file so Tailwind's styles load.`
       );
     }
@@ -44,7 +44,7 @@ export async function generateTailwindConfig(
   // PostCSS config, ...), when the framework needs that.
   const framework = resolveFramework(options.detectedTools);
   if (framework.tailwind.patchConfig) {
-    results.push(...(await framework.tailwind.patchConfig(options.projectDir)));
+    results.push(...(await framework.tailwind.patchConfig(options.projectDir, cssPath ?? '')));
   }
 
   return results;

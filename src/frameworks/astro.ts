@@ -99,6 +99,7 @@ export const astro: FrameworkAdapter = {
   outputDirs: ['dist', '.astro'],
   lintIgnores: [],
   isProtectedFile: isAstroProtected,
+  protectedGlobs: ['src/pages/**', '**/[[]*', 'src/{middleware,env,content,live}.*', 'src/actions/index.*'],
   tailwind: {
     cssCandidates: ['./src/styles/global.css'],
     packages: ['@tailwindcss/vite'],

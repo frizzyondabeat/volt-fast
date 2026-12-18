@@ -233,6 +233,7 @@ export const nextjs: FrameworkAdapter = {
   sourceExtensions: [],
   outputDirs: ['.next', 'out', 'build'],
   lintIgnores: ['next-env.d.ts'],
+  protectedGlobs: [`**/{${[...NEXT_SPECIAL_FILES].join(',')}}.*`, 'pages/**', 'src/pages/**'],
   // Pages Router files are routes too: their file name is the URL.
   isProtectedFile: (posixPath) =>
     NEXT_SPECIAL_FILES.has(stem(posixPath)) || /^(src\/)?pages\//.test(posixPath),

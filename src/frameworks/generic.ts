@@ -127,6 +127,7 @@ export const generic: FrameworkAdapter = {
   // Overridden in the registry: with no known framework, protect every
   // framework's special files rather than risk breaking one.
   isProtectedFile: () => false,
+  protectedGlobs: [],
   tailwind: { cssCandidates: ['./src/styles.css'], packages: [] },
   // An unrecognized React setup (CRA, Gatsby, custom webpack) still gets
   // the React rules.
