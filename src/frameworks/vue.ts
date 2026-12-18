@@ -142,6 +142,7 @@ export const vue: FrameworkAdapter = {
     patchConfig: patchViteConfigForTailwind,
   },
   eslint: ({ hasTs }) => vueEslint(hasTs),
+  prettier: { plugins: [], overrides: [] },
   test: {
     runners: ['vitest', 'cypress'],
     dependencies: (runner) =>

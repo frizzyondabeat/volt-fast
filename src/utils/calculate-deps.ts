@@ -41,7 +41,7 @@ export function calculateDependencies(
   }
 
   if (selectedTools.includes('prettier')) {
-    deps.push('prettier', '@trivago/prettier-plugin-sort-imports');
+    deps.push('prettier', '@trivago/prettier-plugin-sort-imports', ...framework.prettier.plugins);
     if (
       selectedTools.includes('tailwind') ||
       detectedTools.includes('tailwind')

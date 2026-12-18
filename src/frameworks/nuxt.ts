@@ -104,6 +104,11 @@ export const nuxt: FrameworkAdapter = {
   outputDirs: ['.nuxt', '.output', '.data', 'dist'],
   lintIgnores: [],
   isProtectedFile: isNuxtProtected,
+  // `~`/`@` point at the source dir (app/ in Nuxt 4), `~~`/`@@` at the root.
+  importAliases: async (projectDir) => {
+    const srcDir = (await fs.pathExists(path.join(projectDir, 'app'))) ? 'app' : '.';
+    return { '~/': srcDir, '@/': srcDir, '~~/': '.', '@@/': '.' };
+  },
   protectedGlobs: [
     '{pages,layouts,middleware,plugins}/**',
     'app/{pages,layouts,middleware,plugins}/**',
@@ -124,6 +129,7 @@ export const nuxt: FrameworkAdapter = {
       `{ rules: { 'no-undef': 'off' } }`,
       `{ files: ['**/pages/**/*.vue', '**/layouts/**/*.vue', '**/app.vue', '**/error.vue'], rules: { 'vue/multi-word-component-names': 'off' } }`,
     ]),
+  prettier: { plugins: [], overrides: [] },
   test: {
     runners: ['vitest', 'cypress'],
     dependencies: (runner) =>

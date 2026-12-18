@@ -60,6 +60,7 @@ import { loadProjectContext } from './src/diagnostics/project-context.js';
 import { detectPackageManager, detectProject } from './src/utils/detect-project.js';
 import { resolveTailwindCssPath } from './src/utils/find-config.js';
 import { assertRunnerSupported } from './src/frameworks/index.js';
+import { loadImportAliases } from './src/utils/import-aliases.js';
 import { applyRenamePlan } from './src/utils/rename-project.js';
 import { calculateTestDependencies, testScripts } from './src/utils/test-deps.js';
 import type { TestFramework, TestRunner } from './src/utils/test-deps.js';
@@ -1126,7 +1127,7 @@ async function runFixFilenames(
   }
 ): Promise<void> {
   consola.info(`Scanning ${bold(resolvedDir)} for source files (respecting .gitignore)...`);
-  const { files, plan } = await scanFilenames(resolvedDir, convention, {
+  const { files, plan, framework } = await scanFilenames(resolvedDir, convention, {
     extensions: options.extensions,
   });
 
@@ -1180,7 +1181,10 @@ async function runFixFilenames(
     }
   }
 
-  const result = await applyRenamePlan(resolvedDir, files, plan.renames, { dryRun: false });
+  const result = await applyRenamePlan(resolvedDir, files, plan.renames, {
+    dryRun: false,
+    aliases: await loadImportAliases(resolvedDir, framework),
+  });
 
   if (!result.usedTsconfig) {
     consola.warn(
