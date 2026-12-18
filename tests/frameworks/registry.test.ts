@@ -174,7 +174,7 @@ describe('framework-driven generation', () => {
     });
     expect(content).not.toContain('eslint-plugin-react');
     expect(content).not.toContain("react: { version: 'detect' }");
-    expect(content).toContain('projectService');
+    expect(content).toContain('...tseslint.configs.recommended');
     expect(calculateDependencies(['eslint'], ['typescript'])).not.toContain('eslint-plugin-react@^7.37');
   });
 

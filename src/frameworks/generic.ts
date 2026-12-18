@@ -123,6 +123,7 @@ export const generic: FrameworkAdapter = {
   ui: null,
   sourceExtensions: [],
   outputDirs: ['dist', 'build'],
+  lintIgnores: [],
   // Overridden in the registry: with no known framework, protect every
   // framework's special files rather than risk breaking one.
   isProtectedFile: () => false,

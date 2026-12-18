@@ -40,6 +40,7 @@ function healthyProject(): string {
         eslint: '^9.0.0',
         prettier: '^3.0.0',
         tailwindcss: '^4.0.0',
+        '@tailwindcss/vite': '^4.0.0',
         vitest: '^3.0.0',
         husky: '^9.0.0',
       },

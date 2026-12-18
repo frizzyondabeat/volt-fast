@@ -13,6 +13,7 @@ import {
 import { scanFilenames } from '../commands/filename-plan.js';
 import { detectFramework, FRAMEWORKS } from '../frameworks/index.js';
 import { majorVersion, presentFiles, type ProjectContext } from './project-context.js';
+import { eslintTypescriptBlocker } from './compat.js';
 import type { Finding } from './types.js';
 
 /** A check may also contribute details to the report summary. */
@@ -171,6 +172,13 @@ export const checkEslint: Check = async (ctx) => {
   const major = majorVersion(ctx.allDeps.eslint);
   const findings: Finding[] = [];
 
+  const tsBlocker = has(ctx, 'typescript-eslint') || has(ctx, '@typescript-eslint/parser')
+    ? eslintTypescriptBlocker(ctx.allDeps)
+    : null;
+  if (tsBlocker) {
+    findings.push({ code: 'ESLINT_TS_UNSUPPORTED', severity: 'error', message: tsBlocker, file: 'package.json' });
+  }
+
   if (flat.length === 0 && legacy.length === 0) {
     findings.push(
       hasDep
@@ -292,6 +300,19 @@ export const checkTailwind: Check = async (ctx) => {
       message: `Tailwind CSS ${major} needs a tailwind.config file, but none was found.`,
       fix: 'npx tailwindcss init',
     });
+  }
+  if (major === null || major >= 4) {
+    // Tailwind 4 is loaded through a framework integration package.
+    const framework = detectFramework({ rootEntries: ctx.rootEntries, dependencies: ctx.allDeps });
+    const missing = framework.tailwind.packages.filter((pkg) => !has(ctx, pkg));
+    if (missing.length > 0) {
+      return result({
+        code: 'TAILWIND_INTEGRATION_MISSING',
+        severity: 'warn',
+        message: `Tailwind CSS 4 in ${framework.name} needs ${missing.join(', ')}, which is not in package.json.`,
+        fix: 'volt-fast setup . --tools tailwind',
+      });
+    }
   }
   return result({ code: 'TAILWIND_OK', severity: 'pass', message: 'Tailwind CSS detected' });
 };

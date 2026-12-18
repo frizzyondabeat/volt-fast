@@ -6,6 +6,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import type { Tool } from '../cli/options.js';
 import { checkTestRunner } from '../diagnostics/checks.js';
+import { eslintTypescriptBlocker } from '../diagnostics/compat.js';
 import { loadProjectContext } from '../diagnostics/project-context.js';
 import { buildReport, type CommandReport, type Finding } from '../diagnostics/types.js';
 import {
@@ -108,6 +109,11 @@ export async function buildSetupCheckReport(input: {
         files.push({ path: relative, status: 'up-to-date' });
       }
     }
+  }
+
+  const tsBlocker = tools.includes('eslint') ? eslintTypescriptBlocker(ctx.allDeps) : null;
+  if (tsBlocker) {
+    findings.push({ code: 'SETUP_ESLINT_TS_UNSUPPORTED', severity: 'error', message: tsBlocker, file: 'package.json' });
   }
 
   if (tools.includes('shadcn') && !ctx.rootEntries.has('components.json')) {

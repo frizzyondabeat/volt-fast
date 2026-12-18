@@ -68,6 +68,26 @@ describe('invalid usage exits 2 before touching anything', () => {
   });
 });
 
+describe('framework and toolchain guards', () => {
+  it('refuses ESLint on TypeScript 7 before installing anything, and --check reports it', () => {
+    const dir = project({
+      'package.json': JSON.stringify({ name: 'ts7', devDependencies: { typescript: '~7.0.2', vite: '^8' } }),
+      'vite.config.ts': 'export default { plugins: [] }',
+    });
+    const before = fs.readdirSync(dir, { recursive: true }).sort();
+    const setup = run(['setup', '--yes', '--tools', 'eslint'], dir);
+    expect(setup.code).toBe(2);
+    expect(setup.stderr).toMatch(/TypeScript 7.*typescript-eslint/);
+    expect(fs.readdirSync(dir, { recursive: true }).sort()).toEqual(before);
+
+    const check = run(['setup', '--json', '--tools', 'eslint'], dir);
+    expect(check.code).toBe(1);
+    expect(JSON.parse(check.stdout).issues.map((f: { code: string }) => f.code)).toContain(
+      'SETUP_ESLINT_TS_UNSUPPORTED'
+    );
+  });
+});
+
 describe('non-interactive behavior', () => {
   it('fails fast instead of prompting when stdin is not a TTY and --yes is missing', () => {
     const dir = fixture();

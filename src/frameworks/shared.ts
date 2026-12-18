@@ -1,4 +1,5 @@
 /** Building blocks shared by several framework adapters. */
+import consola from 'consola';
 import fs from 'fs-extra';
 import path from 'path';
 import type { EslintContribution, FileEntry } from './types.js';
@@ -46,7 +47,55 @@ export async function patchViteConfigForTailwind(projectDir: string): Promise<Fi
   const source = await fs.readFile(path.join(projectDir, configFile), 'utf-8');
   if (source.includes('@tailwindcss/vite')) return [];
   const patched = injectVitePlugin(source, 'tailwindcss', '@tailwindcss/vite', 'tailwindcss()');
-  return patched ? [[configFile, patched]] : [];
+  if (!patched) {
+    consola.warn(`No plugins array in ${configFile} — add tailwindcss() from '@tailwindcss/vite' yourself.`);
+    return [];
+  }
+  return [[configFile, patched]];
+}
+
+export const POSTCSS_CONFIGS = [
+  'postcss.config.mjs',
+  'postcss.config.js',
+  'postcss.config.cjs',
+  'postcss.config.ts',
+  '.postcssrc.json',
+  '.postcssrc',
+];
+
+/** Registers `@tailwindcss/postcss` in the project's PostCSS config, or
+ * creates `newFile` with only that plugin when there is no config. An
+ * object-style `plugins: {` block (JS) or `"plugins": {` (JSON) gets the
+ * plugin prepended; any other shape is left alone with a warning, since
+ * rewriting it blind could break the build. */
+export async function patchPostcssForTailwind(
+  projectDir: string,
+  newFile: 'postcss.config.mjs' | '.postcssrc.json' = 'postcss.config.mjs'
+): Promise<FileEntry[]> {
+  const existing = await firstExisting(projectDir, POSTCSS_CONFIGS);
+  if (!existing) {
+    return newFile === '.postcssrc.json'
+      ? [[newFile, `${JSON.stringify({ plugins: { '@tailwindcss/postcss': {} } }, null, 2)}\n`]]
+      : [[newFile, `const config = {\n  plugins: {\n    '@tailwindcss/postcss': {},\n  },\n};\n\nexport default config;\n`]];
+  }
+  const source = await fs.readFile(path.join(projectDir, existing), 'utf-8');
+  if (source.includes('@tailwindcss/postcss')) return [];
+  const isJson = existing === '.postcssrc.json' || (existing === '.postcssrc' && source.trimStart().startsWith('{'));
+  if (isJson) {
+    try {
+      const config = JSON.parse(source);
+      config.plugins = { '@tailwindcss/postcss': {}, ...(config.plugins ?? {}) };
+      return [[existing, `${JSON.stringify(config, null, 2)}\n`]];
+    } catch {
+      // fall through to the warning below
+    }
+  } else if (/plugins\s*:\s*\{/.test(source)) {
+    return [[existing, source.replace(/plugins\s*:\s*\{/, (match) => `${match}\n    '@tailwindcss/postcss': {},`)]];
+  }
+  consola.warn(
+    `Could not add @tailwindcss/postcss to ${existing} automatically — add it to the plugins list yourself.`
+  );
+  return [];
 }
 
 /** React rules shared by every React framework. */

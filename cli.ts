@@ -56,6 +56,8 @@ import {
 } from './src/utils/asset-scan.js';
 import { calculateDependencies } from './src/utils/calculate-deps.js';
 import { scanFilenames } from './src/commands/filename-plan.js';
+import { eslintTypescriptBlocker } from './src/diagnostics/compat.js';
+import { loadProjectContext } from './src/diagnostics/project-context.js';
 import { detectPackageManager, detectProject } from './src/utils/detect-project.js';
 import { resolveTailwindCssPath } from './src/utils/find-config.js';
 import { applyRenamePlan } from './src/utils/rename-project.js';
@@ -635,6 +637,12 @@ Continue?`,
       }
 
       const { framework, tools: detected } = await detectProject(resolvedDir);
+      if (!check && selectedTools.includes('eslint')) {
+        // Fail before installing anything: the install would hit a peer
+        // dependency conflict halfway through.
+        const blocker = eslintTypescriptBlocker((await loadProjectContext(resolvedDir)).allDeps);
+        if (blocker) throw new UsageError(blocker);
+      }
       if (selectedTools.includes('shadcn') && !framework.shadcn.supported) {
         throw new UsageError(
           `shadcn/ui has no official support for ${framework.name}; remove "shadcn" from the selected tools.`

@@ -6,7 +6,7 @@
  *  Jest    → https://nextjs.org/docs/app/guides/testing/jest
  *  Cypress → https://nextjs.org/docs/app/guides/testing/cypress (E2E)
  */
-import { reactEslint, stem } from './shared.js';
+import { patchPostcssForTailwind, reactEslint, stem } from './shared.js';
 import type { FileEntry, FrameworkAdapter } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -231,11 +231,14 @@ export const nextjs: FrameworkAdapter = {
   usesVite: false,
   ui: 'react',
   sourceExtensions: [],
-  outputDirs: ['.next', 'out'],
+  outputDirs: ['.next', 'out', 'build'],
+  lintIgnores: ['next-env.d.ts'],
   isProtectedFile: (posixPath) => NEXT_SPECIAL_FILES.has(stem(posixPath)),
   tailwind: {
     cssCandidates: ['./src/app/globals.css', './app/globals.css', './styles/globals.css'],
-    packages: [],
+    // https://tailwindcss.com/docs/installation/framework-guides/nextjs
+    packages: ['@tailwindcss/postcss'],
+    patchConfig: (projectDir) => patchPostcssForTailwind(projectDir),
   },
   eslint: () => {
     const react = reactEslint();
@@ -245,9 +248,6 @@ export const nextjs: FrameworkAdapter = {
       entries: [
         ...react.entries,
         `{ plugins: { '@next/next': nextPlugin }, rules: { ...nextPlugin.configs.recommended.rules, ...nextPlugin.configs['core-web-vitals'].rules } }`,
-        // Matches create-next-app's own ignores. Without this, ESLint also
-        // lints Next's generated `.next/types/**` output.
-        `{ ignores: ['.next/**', 'out/**', 'build/**', 'next-env.d.ts'] }`,
       ],
     };
   },

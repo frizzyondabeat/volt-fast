@@ -205,32 +205,23 @@ export async function generateEslintConfig(
   // Framework entries that are plain `{ ignores }` / plugin blocks go after
   // the TypeScript rules; preset configs go before them so TypeScript can
   // refine them.
-  const configEntries: string[] = ['js.configs.recommended'];
+  // Global ignores first: the framework's build output is never source.
+  const ignores = [...framework.outputDirs.map((dir) => `${dir}/**`), ...framework.lintIgnores];
+  const configEntries: string[] = [
+    `{ ignores: [${ignores.map((glob) => `'${glob}'`).join(', ')}] }`,
+    'js.configs.recommended',
+  ];
   const [presetEntries, laterEntries] = splitFrameworkEntries(contribution.entries);
   configEntries.push(...presetEntries);
   if (hasTs) configEntries.push('...tseslint.configs.recommended');
   configEntries.push(...laterEntries);
   if (hasPrettier) configEntries.push('prettierConfig');
 
-  // `projectService: true` alone requires every linted file to belong to a
-  // tsconfig project — root-level config files never do (eslint.config.mjs,
-  // postcss.config.mjs, etc. are outside any tsconfig's `include`), which
-  // otherwise throws a parsing error the moment ESLint lints them.
-  // `allowDefaultProject` opts such files into a non-type-aware fallback
-  // lint pass instead of crashing; `tsconfigRootDir` makes the glob resolve
-  // relative to this file regardless of ESLint's cwd. Deliberately excludes
-  // `.ts`/`.mts` — a `.ts` config file (e.g. next.config.ts) is typically
-  // already covered by the tsconfig's own `**/*.ts` include, and
-  // typescript-eslint errors if a file matches both real project and
-  // fallback (verified against a real create-next-app project).
-  const settingsParts: string[] = [];
-  if (isReact) settingsParts.push(`settings: { react: { version: 'detect' } }`);
-  if (hasTs) {
-    settingsParts.push(
-      `languageOptions: { parserOptions: { projectService: { allowDefaultProject: ['*.config.js', '*.config.mjs', '*.config.cjs'] }, tsconfigRootDir: import.meta.dirname } }`
-    );
-  }
-  if (settingsParts.length > 0) configEntries.push(`{ ${settingsParts.join(', ')} }`);
+  // Only rules that need no type information are enabled, so no
+  // `parserOptions.projectService`: type-aware parsing would make ESLint
+  // slower and fail on every file outside a tsconfig (vitest.config.ts,
+  // tests, root config files) for no benefit.
+  if (isReact) configEntries.push(`{ settings: { react: { version: 'detect' } } }`);
 
   configEntries.push(
     `{ plugins: { 'check-file': checkFile }, rules: { 'check-file/filename-naming-convention': ['error', { '**/*': '${convention}' }, { ignoreMiddleExtensions: true }] } }`

@@ -67,8 +67,11 @@ export type FrameworkAdapter = {
   ui: UiLibrary;
   /** Component file extensions beyond ts/tsx/js/jsx/css/scss. */
   sourceExtensions: string[];
-  /** Build output and cache folders that never hold source. */
+  /** Build output and cache folders that never hold source (also ignored
+   * by the generated ESLint config). */
   outputDirs: string[];
+  /** Extra globs the generated ESLint config ignores (generated files). */
+  lintIgnores: string[];
   /** Files whose names the framework requires (routes, special files), so
    * `fix-filenames` must never rename them. Receives a POSIX relative path. */
   isProtectedFile: (posixPath: string) => boolean;

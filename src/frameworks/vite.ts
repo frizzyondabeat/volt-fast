@@ -205,6 +205,7 @@ export const vite: FrameworkAdapter = {
   ui: 'react',
   sourceExtensions: [],
   outputDirs: ['dist'],
+  lintIgnores: [],
   isProtectedFile: () => false,
   tailwind: {
     cssCandidates: ['./src/index.css'],

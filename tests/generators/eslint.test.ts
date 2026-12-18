@@ -60,24 +60,21 @@ describe('generateEslintConfig — fresh config generation', () => {
     expect(content).toContain('...tseslint.configs.recommended');
   });
 
-  it('opts non-.ts root-level config files into the projectService default-project fallback when TS type-aware linting is enabled (regression: projectService:true alone throws a parsing error on any file outside every tsconfig — not just eslint.config.mjs itself, but siblings like postcss.config.mjs too, reproduced against a real create-next-app project)', async () => {
+  it('does not enable type-aware parsing (regression: projectService made ESLint fail on every file outside a tsconfig — vitest.config.ts, __tests__, root config files — reproduced on real create-vite and create-next-app projects, while no enabled rule needs type information)', async () => {
     const files = await generateEslintConfig(
-      makeOptions({ detectedTools: ['typescript'] })
+      makeOptions({ detectedTools: ['typescript', 'vite'] })
     );
     const [, content] = files.find(([f]) => f === 'eslint.config.mjs')!;
-    expect(content).toContain(
-      'allowDefaultProject: ["*.config.js", "*.config.mjs", "*.config.cjs"]'
-    );
-    expect(content).toContain('tsconfigRootDir: import.meta.dirname');
+    expect(content).toContain('...tseslint.configs.recommended');
+    expect(content).not.toContain('projectService');
+    expect(content).not.toContain('recommendedTypeChecked');
   });
 
-  it('excludes .ts/.mts from the default-project glob (regression: a .ts config like next.config.ts is typically already covered by the tsconfig\'s own **/*.ts include, and typescript-eslint errors if a file matches both the real project and the fallback glob, reproduced against a real create-next-app project)', async () => {
-    const files = await generateEslintConfig(
-      makeOptions({ detectedTools: ['typescript'] })
-    );
-    const [, content] = files.find(([f]) => f === 'eslint.config.mjs')!;
-    expect(content).not.toContain('*.config.ts');
-    expect(content).not.toContain('*.config.mts');
+  it("ignores the framework's build output (regression: Vite's dist/ was linted)", async () => {
+    const vite = await generateEslintConfig(makeOptions({ detectedTools: ['vite'] }));
+    expect(vite[0][1]).toContain('ignores: ["dist/**"]');
+    const next = await generateEslintConfig(makeOptions({ detectedTools: ['nextjs'] }));
+    expect(next[0][1]).toContain('ignores: [".next/**", "out/**", "build/**", "next-env.d.ts"]');
   });
 
   it('does NOT add projectService options when TS is not detected (no type-aware linting, so no parsing issue to work around)', async () => {
