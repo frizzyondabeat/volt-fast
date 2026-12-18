@@ -1,7 +1,7 @@
 import fs from 'fs-extra';
 import path from 'path';
 import { Node, Project, SyntaxKind, ts } from 'ts-morph';
-import { COMPONENT_FILE, rewriteRelativeSpecifiers } from './embedded-imports.js';
+import { COMPONENT_FILE, rewriteRelativeSpecifiers, type ImportAlias } from './embedded-imports.js';
 import type { FileRename } from './rename-plan.js';
 
 const REWRITABLE_EXT = /\.(tsx?|jsx?)$/i;
@@ -134,7 +134,7 @@ export async function applyRenamePlan(
   projectDir: string,
   allSourceFiles: string[],
   renames: FileRename[],
-  { dryRun }: { dryRun: boolean }
+  { dryRun, aliases = [] }: { dryRun: boolean; aliases?: readonly ImportAlias[] }
 ): Promise<RenameResult> {
   const manageable = renames.filter((r) => REWRITABLE_EXT.test(r.from));
   const assetOnly = renames.filter((r) => !REWRITABLE_EXT.test(r.from));
@@ -215,24 +215,44 @@ export async function applyRenamePlan(
     applied.push({ from: rename.from, to: rename.to, referencesUpdated });
   }
 
-  // Component files (.astro/.vue/.svelte) are invisible to ts-morph: rewrite
-  // their relative imports of any renamed file textually.
   const renameMap = new Map(
     renames.map((r) => [path.resolve(projectDir, r.from), path.resolve(projectDir, r.to)])
   );
+  const recordReference = (fromAbs: string, rel: string): void => {
+    const entry = applied.find((a) => path.resolve(projectDir, a.from) === fromAbs);
+    if (entry && !entry.referencesUpdated.includes(rel)) entry.referencesUpdated.push(rel);
+  };
+
+  // ts-morph rewrites relative imports in TS/JS files but leaves alias
+  // imports (`@/…`, `$lib/…`, `~/…`) pointing at the old name.
+  if (aliases.length > 0) {
+    for (const file of project.getSourceFiles()) {
+      const { text, changed, matched } = rewriteRelativeSpecifiers(
+        file.getFullText(),
+        path.dirname(file.getFilePath()),
+        renameMap,
+        { aliases, relative: false }
+      );
+      if (!changed) continue;
+      file.replaceWithText(text);
+      for (const fromAbs of matched) recordReference(fromAbs, toRelative(projectDir, file.getFilePath()));
+    }
+  }
+
+  // Component files (.astro/.vue/.svelte) are invisible to ts-morph: rewrite
+  // their relative and alias imports of any renamed file textually.
   const componentWrites: { abs: string; text: string }[] = [];
   const componentTexts: { rel: string; text: string }[] = [];
   for (const rel of allSourceFiles.filter((f) => COMPONENT_FILE.test(f))) {
     const abs = path.resolve(projectDir, rel);
     const original = await fs.readFile(abs, 'utf-8');
-    const { text, changed, matched } = rewriteRelativeSpecifiers(original, path.dirname(abs), renameMap);
+    const { text, changed, matched } = rewriteRelativeSpecifiers(original, path.dirname(abs), renameMap, {
+      aliases,
+    });
     componentTexts.push({ rel, text });
     if (!changed) continue;
     componentWrites.push({ abs, text });
-    for (const fromAbs of matched) {
-      const entry = applied.find((a) => path.resolve(projectDir, a.from) === fromAbs);
-      if (entry && !entry.referencesUpdated.includes(rel)) entry.referencesUpdated.push(rel);
-    }
+    for (const fromAbs of matched) recordReference(fromAbs, rel);
   }
 
   // Best-effort check for references none of the above caught (e.g. tsconfig
@@ -240,7 +260,8 @@ export async function applyRenamePlan(
   const manualCheckNeeded: string[] = [];
   for (const rename of renames) {
     const oldBase = path.basename(rename.from).replace(/\.[^.]+$/, '');
-    const pattern = new RegExp(`['"\`][^'"\`]*/${oldBase}['"\`]`);
+    // With or without the extension: `@/components/MyCard` or `$lib/MyCard.svelte`.
+    const pattern = new RegExp(`['"\`][^'"\`]*/${oldBase}(\\.[\\w]+)?['"\`]`);
     const texts = [
       ...project.getSourceFiles().map((file) => ({
         rel: toRelative(projectDir, file.getFilePath()),

@@ -85,8 +85,15 @@ export type FrameworkAdapter = {
   /** The same files as `isProtectedFile`, as globs: the generated ESLint
    * filename-convention rule skips them. Kept in sync by tests. */
   protectedGlobs: string[];
+  /** Import aliases the framework defines without a tsconfig `paths` entry:
+   * prefix (ending in `/`) -> directory relative to the project root. Used to
+   * rewrite aliased imports when files are renamed. */
+  importAliases?: (projectDir: string) => Promise<Record<string, string>>;
   tailwind: TailwindIntegration;
   eslint: (ctx: EslintContext) => EslintContribution;
+  /** Prettier plugins (package = plugin name) and parser overrides needed
+   * to format the framework's component files. */
+  prettier: { plugins: string[]; overrides: { files: string; parser: string }[] };
   test: TestIntegration;
   /** shadcn/ui only supports some frameworks officially. */
   shadcn: { supported: boolean };

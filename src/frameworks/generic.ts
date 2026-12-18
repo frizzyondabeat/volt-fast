@@ -132,6 +132,7 @@ export const generic: FrameworkAdapter = {
   // An unrecognized React setup (CRA, Gatsby, custom webpack) still gets
   // the React rules.
   eslint: ({ hasReact }) => (hasReact ? reactEslint() : noEslint()),
+  prettier: { plugins: [], overrides: [] },
   test: {
     runners: ['vitest', 'jest', 'cypress'],
     dependencies: (runner, hasTs) => {

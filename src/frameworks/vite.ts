@@ -214,6 +214,7 @@ export const vite: FrameworkAdapter = {
     patchConfig: patchViteConfigForTailwind,
   },
   eslint: reactEslint,
+  prettier: { plugins: [], overrides: [] },
   test: {
     runners: ['vitest', 'jest', 'cypress'],
     dependencies: (runner, hasTs) => {

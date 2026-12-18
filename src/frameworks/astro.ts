@@ -120,6 +120,8 @@ export const astro: FrameworkAdapter = {
       entries: ['...eslintPluginAstro.configs.recommended', ...react.entries],
     };
   },
+  // https://github.com/withastro/prettier-plugin-astro
+  prettier: { plugins: ['prettier-plugin-astro'], overrides: [{ files: '*.astro', parser: 'astro' }] },
   test: {
     runners: ['vitest', 'cypress'],
     dependencies: (runner) => (runner === 'cypress' ? ['cypress'] : ['vitest']),

@@ -254,6 +254,7 @@ export const nextjs: FrameworkAdapter = {
       ],
     };
   },
+  prettier: { plugins: [], overrides: [] },
   test: {
     runners: ['vitest', 'jest', 'cypress'],
     dependencies: (runner, hasTs) => {

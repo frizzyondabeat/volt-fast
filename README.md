@@ -147,6 +147,10 @@ Scaffolds a test runner into an existing project, following the official framewo
 | Vue       | Cypress | `cypress.config.ts` (Vue component testing) |
 | Nuxt      | Vitest  | `vitest.config.mts` (`@nuxt/test-utils`, Nuxt environment) |
 | Nuxt      | Cypress | `cypress.config.ts` (E2E against `localhost:3000`) |
+| SvelteKit | Vitest  | `vitest.config.ts` (merged into `vite.config`, `@testing-library/svelte`) |
+| SvelteKit | Cypress | `cypress.config.ts` (E2E against `localhost:5173`) |
+| Svelte    | Vitest  | `vitest.config.ts` (merged into `vite.config`, `@testing-library/svelte`) |
+| Svelte    | Cypress | `cypress.config.ts` (Svelte component testing) |
 | Generic   | Vitest  | `vitest.config.ts`          |
 | Generic   | Jest    | `jest.config.ts` + `jest.setup.ts` |
 
@@ -166,13 +170,14 @@ In all cases it also writes `__tests__/example.test.tsx` and adds `test` / `test
 Scans a project's source files, renames any that don't match a chosen naming convention, and rewrites the imports/requires elsewhere in the codebase that reference them — so the project still builds after the rename.
 
 - `projectdir` is optional — if omitted, the CLI prompts for the target directory
-- Scans `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss` files by default, plus your framework's component files (`.astro`, `.vue`); override with `--include`
-- Never renames files whose name the framework depends on: routes (Next.js `pages/`, Astro `src/pages/`, Nuxt `pages/`), special files (`page.tsx`, `layout.tsx`, `middleware.ts`, ...) and dynamic `[param]` files. See [supported frameworks](docs/frameworks.md)
+- Scans `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss` files by default, plus your framework's component files (`.astro`, `.vue`, `.svelte`); override with `--include`
+- Never renames files whose name the framework depends on: routes (Next.js `pages/`, Astro `src/pages/`, Nuxt `pages/`, SvelteKit `+page.svelte`), special files (`page.tsx`, `layout.tsx`, `middleware.ts`, `hooks.server.ts`, ...) and dynamic `[param]` files. See [supported frameworks](docs/frameworks.md)
 - Respects the target project's `.gitignore` (including nested ones), plus always skips `node_modules` and `.git`
 - Renames + rewrites relative imports, barrel re-exports, dynamic `import()`, and `require()` calls via [ts-morph](https://ts-morph.com)
 - Files with colliding target names (e.g. `MyComponent.tsx` and `my-component.tsx` both resolving to `my-component.tsx`) are reported and skipped, never partially renamed
 - `.css`/`.scss` files are renamed and their referencing `import './old-name.css'` specifiers are rewritten too
-- Imports inside component files (`.astro` frontmatter, `.vue` `<script>` blocks, `<style>` `@import`s) are rewritten as well, since TypeScript cannot parse those files
+- Imports inside component files (`.astro` frontmatter, `.vue`/`.svelte` `<script>` blocks, `<style>` `@import`s) are rewritten as well, since TypeScript cannot parse those files
+- Alias imports (`@/components/MyCard`, `$lib/...`, `#lib/...`, Nuxt `~/...`) are rewritten and keep their alias. Aliases come from tsconfig `paths`, package.json `imports`, and the framework's built-in aliases
 
 **Flow:**
 
@@ -193,7 +198,7 @@ volt-fast fix-filenames ./my-app --convention kebab-case --yes
 volt-fast fix-filenames ./my-app --convention kebab-case --check
 ```
 
-**Known limitation:** path-alias imports (e.g. `@/components/OldName`, from a tsconfig `paths` mapping) aren't guaranteed to be rewritten the same way relative imports are — the CLI flags any it can't confirm were updated so you can check them manually. Run with `--dry-run` first on anything you care about.
+**Known limitation:** an alias defined only in a bundler config (a Vite `resolve.alias` with no matching tsconfig `paths` entry, for example) can't be resolved, so imports through it aren't rewritten. The CLI lists any file that still references an old name so you can check it by hand. Run with `--dry-run` first on anything you care about.
 
 ### `volt-fast scan-assets [projectdir]`
 
