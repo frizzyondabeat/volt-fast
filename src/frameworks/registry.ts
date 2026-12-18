@@ -6,6 +6,8 @@ import { nextjs } from './nextjs.js';
 import { nuxt } from './nuxt.js';
 import type { FrameworkAdapter, TestRunner } from './types.js';
 import { BASE_SOURCE_EXTENSIONS } from './types.js';
+import { reactRouter } from './react-router.js';
+import { solid, solidstart } from './solid.js';
 import { svelte, sveltekit } from './svelte.js';
 import { vite } from './vite.js';
 import { vue } from './vue.js';
@@ -13,7 +15,19 @@ import { vue } from './vue.js';
 /** Known frameworks, most specific first: meta-frameworks before the UI
  * library they build on (a Nuxt project also depends on `vue`), and plain
  * Vite last because almost everything else also uses Vite. */
-export const FRAMEWORKS: readonly FrameworkAdapter[] = [nextjs, angular, astro, nuxt, sveltekit, vue, svelte, vite];
+export const FRAMEWORKS: readonly FrameworkAdapter[] = [
+  nextjs,
+  angular,
+  astro,
+  nuxt,
+  sveltekit,
+  solidstart,
+  reactRouter,
+  vue,
+  svelte,
+  solid,
+  vite,
+];
 
 /** Fallback when no framework matches. With no known framework, it protects
  * every framework's special files instead of risking a broken route. */

@@ -98,6 +98,7 @@ export type FrameworkAdapter = {
    * to format the framework's component files. */
   prettier: { plugins: string[]; overrides: { files: string; parser: string }[] };
   test: TestIntegration;
-  /** shadcn/ui only supports some frameworks officially. */
-  shadcn: { supported: boolean };
+  /** shadcn/ui only supports some frameworks officially. `srcDir` is where
+   * the `@/*` alias points when it is not `src/` (React Router's `app/`). */
+  shadcn: { supported: boolean; srcDir?: string };
 };
