@@ -24,13 +24,14 @@ import type {
 import {
   computeAssetScanPlan,
   DEFAULT_ASSET_DIRS,
-  DEFAULT_ASSET_EXCLUDES,
+  assetExcludes,
   DEFAULT_ASSET_EXTENSIONS,
   DEFAULT_ASSET_SOURCE_EXTENSIONS,
   gatherAssetUsage,
   type AssetScanPlan,
 } from '../utils/asset-scan.js';
 import { calculateDependencies } from '../utils/calculate-deps.js';
+import { detectProject } from '../utils/detect-project.js';
 import { scanFilenames } from './filename-plan.js';
 
 /** `eslint@^9` -> `eslint`, `@scope/pkg@1` -> `@scope/pkg`. */
@@ -185,7 +186,8 @@ export async function buildFixFilenamesReport(
 export type ScanAssetsInput = {
   assetDirs?: string[];
   extensions?: string[];
-  excludes?: string[];
+  /** Added to the default and framework excludes. */
+  extraExcludes?: string[];
 };
 
 /** Runs the asset scan once and returns both the raw plan (for `--fix`)
@@ -207,7 +209,7 @@ export async function scanAssetsWithReport(
       assetDirs,
       input.extensions ?? DEFAULT_ASSET_EXTENSIONS,
       DEFAULT_ASSET_SOURCE_EXTENSIONS,
-      input.excludes ?? DEFAULT_ASSET_EXCLUDES
+      assetExcludes((await detectProject(projectDir)).framework, input.extraExcludes)
     );
     plan = computeAssetScanPlan(assets, usage);
     total = assets.length;

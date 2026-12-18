@@ -5,7 +5,7 @@ import type { FilenameConvention } from '../generators/types.js';
 import {
   computeAssetScanPlan,
   DEFAULT_ASSET_DIRS,
-  DEFAULT_ASSET_EXCLUDES,
+  assetExcludes,
   DEFAULT_ASSET_EXTENSIONS,
   DEFAULT_ASSET_SOURCE_EXTENSIONS,
   gatherAssetUsage,
@@ -305,7 +305,9 @@ export const checkTailwind: Check = async (ctx) => {
     // Tailwind 4 is loaded through a framework integration package.
     const framework = detectFramework({ rootEntries: ctx.rootEntries, dependencies: ctx.allDeps });
     const missing = framework.tailwind.packages.filter((pkg) => !has(ctx, pkg));
-    if (missing.length > 0) {
+    // Any official integration works (Vite projects may use PostCSS).
+    const anyIntegration = TAILWIND_INTEGRATIONS.some((pkg) => has(ctx, pkg));
+    if (missing.length > 0 && !anyIntegration) {
       return result({
         code: 'TAILWIND_INTEGRATION_MISSING',
         severity: 'warn',
@@ -587,6 +589,9 @@ export const checkFilenames: Check = async (ctx, options) => {
   };
 };
 
+/** Tailwind CSS 4's official build integrations. */
+const TAILWIND_INTEGRATIONS = ['@tailwindcss/vite', '@tailwindcss/postcss', '@tailwindcss/webpack', '@tailwindcss/cli'];
+
 export const checkAssets: Check = async (ctx) => {
   const assetDirs = DEFAULT_ASSET_DIRS.filter((dir) => ctx.rootEntries.has(dir));
   if (assetDirs.length === 0) return { findings: [] };
@@ -595,7 +600,7 @@ export const checkAssets: Check = async (ctx) => {
     assetDirs,
     DEFAULT_ASSET_EXTENSIONS,
     DEFAULT_ASSET_SOURCE_EXTENSIONS,
-    DEFAULT_ASSET_EXCLUDES
+    assetExcludes(detectFramework({ rootEntries: ctx.rootEntries, dependencies: ctx.allDeps }))
   );
   const plan = computeAssetScanPlan(assets, usage);
   const findings: Finding[] = [];

@@ -213,7 +213,7 @@ Scans a project for static assets (images, fonts) that no source file references
 
 - `projectdir` is optional — if omitted, the CLI prompts for the target directory
 - Scans `public`, `static`, and `assets` directories by default (override with `--dir`), for common image/font extensions (override with `--include`)
-- Always skips `node_modules`, `.git`, `.next`, `dist`, `build`, and `.graphify` (extend with `--exclude`)
+- Always skips `node_modules`, `.git`, `.next`, `dist`, `build`, `.graphify`, and the detected framework's own build output at the project root (for Next.js, `out/`). Extend with `--exclude`
 - Reports each asset in one of four buckets:
   - **used** — referenced directly in source
   - **source original** — not referenced itself, but a same-name derivative (e.g. `logo.png` next to a referenced `logo.webp`) is — kept as a build input, not flagged
@@ -419,7 +419,7 @@ Each finding is `{ code, severity, message, file?, fix? }`.
 | Flag | Description |
 |------|-------------|
 | `--dir <csv>` | Comma-separated asset directories to scan, relative to the project (default: `public,static,assets`, whichever exist) |
-| `--exclude <csv>` | Comma-separated directories to exclude, added to the defaults (`.next,dist,build,.graphify`) |
+| `--exclude <csv>` | Comma-separated directories to exclude, added to the defaults (`.next,dist,build,.graphify` and the framework's build output) |
 | `--include <csv>` | Comma-separated asset extensions to scan |
 | `--fix` | Delete unused assets after confirmation |
 | `--yes` | Non-interactive mode; skips prompts and the confirmation |
