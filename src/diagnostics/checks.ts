@@ -5,14 +5,15 @@ import type { FilenameConvention } from '../generators/types.js';
 import {
   computeAssetScanPlan,
   DEFAULT_ASSET_DIRS,
-  DEFAULT_ASSET_EXCLUDES,
+  assetExcludes,
   DEFAULT_ASSET_EXTENSIONS,
   DEFAULT_ASSET_SOURCE_EXTENSIONS,
   gatherAssetUsage,
 } from '../utils/asset-scan.js';
-import { computeRenamePlan } from '../utils/rename-plan.js';
-import { DEFAULT_SOURCE_EXTENSIONS, walkSourceFiles } from '../utils/walk-source-files.js';
+import { scanFilenames } from '../commands/filename-plan.js';
+import { detectFramework, FRAMEWORKS } from '../frameworks/index.js';
 import { majorVersion, presentFiles, type ProjectContext } from './project-context.js';
+import { eslintTypescriptBlocker } from './compat.js';
 import type { Finding } from './types.js';
 
 /** A check may also contribute details to the report summary. */
@@ -43,39 +44,37 @@ export const checkPackageJson: Check = async (ctx) => {
   return result({ code: 'PKG_OK', severity: 'pass', message: 'package.json is valid', file: 'package.json' });
 };
 
-const NEXT_CONFIGS = ['next.config.js', 'next.config.mjs', 'next.config.cjs', 'next.config.ts'];
-const VITE_CONFIGS = ['vite.config.js', 'vite.config.mjs', 'vite.config.cjs', 'vite.config.ts', 'vite.config.mts'];
-
 export const checkFramework: Check = async (ctx) => {
+  const framework = detectFramework({ rootEntries: ctx.rootEntries, dependencies: ctx.allDeps });
+  if (framework.id === 'generic') {
+    return {
+      findings: [
+        {
+          code: 'FRAMEWORK_UNKNOWN',
+          severity: 'info',
+          message: `No supported framework detected (supported: ${FRAMEWORKS.map((fw) => fw.name).join(', ')}); framework-specific checks are skipped.`,
+        },
+      ],
+      details: { framework: framework.id, frameworks: [] },
+    };
+  }
+
   const findings: Finding[] = [];
-  const frameworks: string[] = [];
-  for (const [name, dep, configs] of [
-    ['Next.js', 'next', NEXT_CONFIGS],
-    ['Vite', 'vite', VITE_CONFIGS],
-  ] as const) {
-    const config = presentFiles(ctx, [...configs])[0];
-    if (!config && !has(ctx, dep)) continue;
-    frameworks.push(name);
-    if (config && !has(ctx, dep)) {
-      findings.push({
-        code: 'FRAMEWORK_DEP_MISSING',
-        severity: 'warn',
-        message: `${config} exists but "${dep}" is not in package.json.`,
-        file: config,
-        fix: `Add ${dep} as a dependency.`,
-      });
-    } else {
-      findings.push({ code: 'FRAMEWORK_DETECTED', severity: 'pass', message: `${name} detected` });
-    }
-  }
-  if (frameworks.length === 0) {
+  const config = presentFiles(ctx, framework.detect.configFiles)[0];
+  const hasDep = framework.detect.dependencies.some((dep) => has(ctx, dep));
+  if (config && !hasDep) {
+    const dep = framework.detect.dependencies[0];
     findings.push({
-      code: 'FRAMEWORK_UNKNOWN',
-      severity: 'info',
-      message: 'No Next.js or Vite project detected; framework-specific checks are skipped.',
+      code: 'FRAMEWORK_DEP_MISSING',
+      severity: 'warn',
+      message: `${config} exists but "${dep}" is not in package.json.`,
+      file: config,
+      fix: `Add ${dep} as a dependency.`,
     });
+  } else {
+    findings.push({ code: 'FRAMEWORK_DETECTED', severity: 'pass', message: `${framework.name} detected` });
   }
-  return { findings, details: { frameworks } };
+  return { findings, details: { framework: framework.id, frameworks: [framework.name] } };
 };
 
 const LOCKFILES: Record<string, string> = {
@@ -172,6 +171,13 @@ export const checkEslint: Check = async (ctx) => {
   const hasDep = has(ctx, 'eslint');
   const major = majorVersion(ctx.allDeps.eslint);
   const findings: Finding[] = [];
+
+  const tsBlocker = has(ctx, 'typescript-eslint') || has(ctx, '@typescript-eslint/parser')
+    ? eslintTypescriptBlocker(ctx.allDeps)
+    : null;
+  if (tsBlocker) {
+    findings.push({ code: 'ESLINT_TS_UNSUPPORTED', severity: 'error', message: tsBlocker, file: 'package.json' });
+  }
 
   if (flat.length === 0 && legacy.length === 0) {
     findings.push(
@@ -294,6 +300,21 @@ export const checkTailwind: Check = async (ctx) => {
       message: `Tailwind CSS ${major} needs a tailwind.config file, but none was found.`,
       fix: 'npx tailwindcss init',
     });
+  }
+  if (major === null || major >= 4) {
+    // Tailwind 4 is loaded through a framework integration package.
+    const framework = detectFramework({ rootEntries: ctx.rootEntries, dependencies: ctx.allDeps });
+    const missing = framework.tailwind.packages.filter((pkg) => !has(ctx, pkg));
+    // Any official integration works (Vite projects may use PostCSS).
+    const anyIntegration = TAILWIND_INTEGRATIONS.some((pkg) => has(ctx, pkg));
+    if (missing.length > 0 && !anyIntegration) {
+      return result({
+        code: 'TAILWIND_INTEGRATION_MISSING',
+        severity: 'warn',
+        message: `Tailwind CSS 4 in ${framework.name} needs ${missing.join(', ')}, which is not in package.json.`,
+        fix: 'volt-fast setup . --tools tailwind',
+      });
+    }
   }
   return result({ code: 'TAILWIND_OK', severity: 'pass', message: 'Tailwind CSS detected' });
 };
@@ -533,8 +554,8 @@ export const checkFilenames: Check = async (ctx, options) => {
       message: 'No filename convention configured; pass --convention to check one.',
     });
   }
-  const files = await walkSourceFiles(ctx.dir, DEFAULT_SOURCE_EXTENSIONS);
-  const plan = computeRenamePlan(files, convention);
+  const framework = detectFramework({ rootEntries: ctx.rootEntries, dependencies: ctx.allDeps });
+  const { files, plan } = await scanFilenames(ctx.dir, convention, { framework });
   const findings: Finding[] = [];
   if (plan.renames.length > 0) {
     findings.push({
@@ -568,6 +589,9 @@ export const checkFilenames: Check = async (ctx, options) => {
   };
 };
 
+/** Tailwind CSS 4's official build integrations. */
+const TAILWIND_INTEGRATIONS = ['@tailwindcss/vite', '@tailwindcss/postcss', '@tailwindcss/webpack', '@tailwindcss/cli'];
+
 export const checkAssets: Check = async (ctx) => {
   const assetDirs = DEFAULT_ASSET_DIRS.filter((dir) => ctx.rootEntries.has(dir));
   if (assetDirs.length === 0) return { findings: [] };
@@ -576,7 +600,7 @@ export const checkAssets: Check = async (ctx) => {
     assetDirs,
     DEFAULT_ASSET_EXTENSIONS,
     DEFAULT_ASSET_SOURCE_EXTENSIONS,
-    DEFAULT_ASSET_EXCLUDES
+    assetExcludes(detectFramework({ rootEntries: ctx.rootEntries, dependencies: ctx.allDeps }))
   );
   const plan = computeAssetScanPlan(assets, usage);
   const findings: Finding[] = [];

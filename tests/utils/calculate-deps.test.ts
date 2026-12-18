@@ -23,7 +23,7 @@ describe('calculateDependencies', () => {
   // ── ESLint ────────────────────────────────────────────────────────────────
   describe('eslint', () => {
     it('adds core eslint packages', () => {
-      const deps = calculateDependencies(['eslint'], []);
+      const deps = calculateDependencies(['eslint'], ['react']);
       expect(deps).toContain('eslint@^9');
       expect(deps).toContain('@eslint/js');
       expect(deps).toContain('eslint-plugin-react@^7.37');

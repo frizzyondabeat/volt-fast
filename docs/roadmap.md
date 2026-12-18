@@ -47,6 +47,22 @@ Status: ✅ done · 🟡 partly done · ⬜ not started
 | 16 | Dependency health (`volt-fast deps`) | 🟡 | `doctor` covers duplicate declarations, packages not installed, and package-manager mismatch. Unused dependencies, missing peers, duplicate packages, and scripts pointing to missing binaries remain. |
 | 17 | Expanded MCP tools | 🟡 | `doctor_project` added (read-only). Still to add: `scan_assets`, `plan_filename_rename`, `validate_project`, `get_project_summary`, `generate_ci_workflow`. Mutation tools must return a plan and require explicit confirmation. |
 
+## Multi-framework support
+
+Volt Fast is being extended beyond Next.js and Vite, one framework adapter per pull request. See [frameworks.md](frameworks.md) for the design and the current support table.
+
+| Phase | Scope | Status |
+|-------|-------|--------|
+| 1 | Framework adapter registry; Next.js, Vite (React), and generic moved onto it | ✅ |
+| 2 | Astro | ⬜ |
+| 3 | Vue and Nuxt | ⬜ |
+| 4 | Svelte and SvelteKit | ⬜ |
+| 5 | Angular | ⬜ |
+| 6 | React Router (and Remix), SolidJS and SolidStart | ⬜ |
+| 7 | Docs, release notes, version bump | ⬜ |
+
+shadcn/ui is only offered where shadcn/ui officially supports the framework (Next.js, Vite, React Router/Remix, Astro with React). Community ports for Vue, Svelte, Angular, and Solid are not wired in.
+
 ## Codebase structure
 
 `cli.ts` still holds most orchestration. It is being split gradually toward:
@@ -56,6 +72,7 @@ src/
   cli/          errors (exit codes), options (strict flag parsing)    ✅
   commands/     per-command logic returning results                    🟡 check-reports.ts
   diagnostics/  shared findings model + doctor checks                  ✅
+  frameworks/   one adapter per framework + registry                   ✅
   output/       human and JSON formatting                              ✅
   prompts/      interactive prompts                                    ⬜
   services/     config-writer, package-manager, husky                  ⬜

@@ -1,4 +1,5 @@
 import path from 'path';
+import { generic } from '../frameworks/index.js';
 import type { FilenameConvention } from '../generators/types.js';
 import { convertBasename } from './naming.js';
 
@@ -14,37 +15,20 @@ function toPosix(relPath: string): string {
   return relPath.split(path.sep).join('/');
 }
 
-const NEXTJS_RESERVED_BASENAMES = new Set([
-  'page',
-  'layout',
-  'route',
-  'loading',
-  'error',
-  'global-error',
-  'template',
-  'not-found',
-  'default',
-  'middleware',
-  'instrumentation',
-]);
-
 /** Returns the FilenameConvention that should actually apply to this file's
- * basename, or null if the file must never be renamed. Next.js reserved
- * filenames (page.tsx, route.ts, etc.) are exact framework requirements, not
- * a style choice, so they're always left untouched. CSS/SCSS basenames
- * always use kebab-case, independent of the requested convention, matching
- * ecosystem norms regardless of what convention the rest of the project uses. */
+ * basename, or null if the file must never be renamed. Framework special
+ * files (Next.js `page.tsx`, SvelteKit `+page.svelte`, ...) are exact
+ * framework requirements, not a style choice, so they're always left
+ * untouched. CSS/SCSS basenames always use kebab-case, independent of the
+ * requested convention, matching ecosystem norms. */
 function resolveConventionForPath(
   posixPath: string,
-  convention: FilenameConvention
+  convention: FilenameConvention,
+  isProtected: (posixPath: string) => boolean
 ): FilenameConvention | null {
-  const base = path.posix.basename(posixPath);
-  const dotIndex = base.indexOf('.');
-  const nameBeforeExt = dotIndex <= 0 ? base : base.slice(0, dotIndex);
+  if (isProtected(posixPath)) return null;
 
-  if (NEXTJS_RESERVED_BASENAMES.has(nameBeforeExt)) return null;
-
-  const ext = path.posix.extname(base).slice(1).toLowerCase();
+  const ext = path.posix.extname(posixPath).slice(1).toLowerCase();
   if (ext === 'css' || ext === 'scss') return 'KEBAB_CASE';
 
   return convention;
@@ -53,17 +37,19 @@ function resolveConventionForPath(
 /** Pure: given a flat list of relative file paths, computes which need
  * renaming to conform to `convention`, and flags any collisions where two+
  * source paths (renamed or already-conformant) would resolve to the same
- * target path. Collisions are excluded from `renames` entirely — never
+ * target path. `isProtected` marks files the framework requires by name
+ * (default: every known framework's, for an unknown project). Collisions are excluded from `renames` entirely — never
  * partially apply one side of a collision. */
 export function computeRenamePlan(
   relativePaths: string[],
-  convention: FilenameConvention
+  convention: FilenameConvention,
+  isProtected: (posixPath: string) => boolean = generic.isProtectedFile
 ): RenamePlan {
   const targets = relativePaths.map((relPath) => {
     const posixPath = toPosix(relPath);
     const dir = path.posix.dirname(posixPath);
     const base = path.posix.basename(posixPath);
-    const resolvedConvention = resolveConventionForPath(posixPath, convention);
+    const resolvedConvention = resolveConventionForPath(posixPath, convention, isProtected);
     const newBase =
       resolvedConvention === null ? base : convertBasename(base, resolvedConvention);
     const target = dir === '.' ? newBase : `${dir}/${newBase}`;

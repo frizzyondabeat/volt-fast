@@ -1,7 +1,8 @@
 import consola from 'consola';
 import fs from 'fs-extra';
 import path from 'path';
-import { getDefaultTailwindCssPath } from '../utils/find-config.js';
+import { resolveFramework } from '../frameworks/index.js';
+import { resolveTailwindCssPath } from '../utils/find-config.js';
 import { formatCode } from '../utils/format.js';
 import type { GeneratorOptions } from './types.js';
 
@@ -12,7 +13,7 @@ export async function generateTailwindConfig(
 
   const cssPath: string | null | undefined =
     options.settings?.tailwind?.cssPath ||
-    getDefaultTailwindCssPath(options.detectedTools);
+    (await resolveTailwindCssPath(options.projectDir, options.detectedTools));
 
   if (cssPath) {
     const tailwindImport = '@import "tailwindcss";';
@@ -36,34 +37,11 @@ export async function generateTailwindConfig(
     }
   }
 
-  // For Vite projects, inject tailwindcss() plugin into vite.config
-  if (options.detectedTools.includes('vite')) {
-    const viteConfigPathTs = path.join(options.projectDir, 'vite.config.ts');
-    const viteConfigPathJs = path.join(options.projectDir, 'vite.config.js');
-    const viteConfigPathMjs = path.join(options.projectDir, 'vite.config.mjs');
-
-    let viteConfigPath: string | null = null;
-    if (await fs.pathExists(viteConfigPathTs)) viteConfigPath = viteConfigPathTs;
-    else if (await fs.pathExists(viteConfigPathJs))
-      viteConfigPath = viteConfigPathJs;
-    else if (await fs.pathExists(viteConfigPathMjs))
-      viteConfigPath = viteConfigPathMjs;
-
-    if (viteConfigPath) {
-      let viteConfig = await fs.readFile(viteConfigPath, 'utf-8');
-      if (!viteConfig.includes('@tailwindcss/vite')) {
-        if (
-          !viteConfig.includes("import tailwindcss from '@tailwindcss/vite'")
-        ) {
-          viteConfig = `import tailwindcss from '@tailwindcss/vite';\n${viteConfig}`;
-        }
-        viteConfig = viteConfig.replace(
-          /plugins\s*:\s*\[/,
-          'plugins: [tailwindcss(), '
-        );
-        results.push([path.relative(options.projectDir, viteConfigPath), viteConfig]);
-      }
-    }
+  // Load Tailwind through the framework's own config (vite.config plugin,
+  // PostCSS config, ...), when the framework needs that.
+  const framework = resolveFramework(options.detectedTools);
+  if (framework.tailwind.patchConfig) {
+    results.push(...(await framework.tailwind.patchConfig(options.projectDir)));
   }
 
   return results;

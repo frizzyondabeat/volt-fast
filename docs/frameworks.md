@@ -1,0 +1,49 @@
+# Framework support
+
+Volt Fast detects the framework a project uses and adapts every command to it: which packages `setup` installs, how Tailwind CSS is wired in, which ESLint rules are generated, which test-runner templates `test` writes, which files `fix-filenames` scans and must never rename, and which folders the asset scanner skips.
+
+## Supported frameworks
+
+| Framework | Detected by | Tailwind CSS 4 | ESLint additions | Test runners | shadcn/ui |
+|-----------|-------------|----------------|------------------|--------------|-----------|
+| Next.js | `next.config.*` or the `next` dependency | `@tailwindcss/postcss` in `postcss.config.mjs` | React, React Hooks, `@next/eslint-plugin-next` (core web vitals) | Vitest, Jest (`next/jest`), Cypress E2E | ✅ |
+| Vite (React) | `vite.config.*` or the `vite` dependency | `@tailwindcss/vite` plugin in `vite.config` | React, React Hooks | Vitest, Jest, Cypress component testing | ✅ |
+| Generic | anything else | CSS import only | React rules only if the project depends on `react` | Vitest, Jest (Node), Cypress E2E | delegated to `shadcn init` |
+
+More frameworks are being added; progress is tracked in [roadmap.md](roadmap.md#multi-framework-support).
+
+When several frameworks match, the most specific wins: a meta-framework beats the UI library it builds on, and plain Vite is tried last because most frameworks also use Vite. A project matches no framework only when none of the config files or dependencies above is present; it then gets the generic setup, and `fix-filenames` protects every framework's special files to be safe.
+
+Special files only count where the framework looks for them. For Next.js, App Router names (`page`, `layout`, `icon`, ...) are protected under `app/` or `src/app/`; `middleware`, `proxy` and `instrumentation` at the project root or in `src/`; and `_app`, `_document` and `_error` in `pages/`. A `src/components/icon.tsx` is renamed like any other file.
+
+### Known limitations
+
+- **TypeScript 7.** typescript-eslint does not support TypeScript 7 yet (its peer range is `<6.1`). `setup --tools eslint` refuses to run on a TypeScript 7 project instead of failing halfway through the install, and `doctor` reports it as `ESLINT_TS_UNSUPPORTED`. Keep your current linter (recent `create-vite` templates use oxlint) or pin `typescript` to `~6`.
+
+## How it works
+
+Each framework is one adapter object in `src/frameworks/<id>.ts`, registered in `src/frameworks/registry.ts`. The adapter type (`src/frameworks/types.ts`) has these fields:
+
+| Field | Used by |
+|-------|---------|
+| `detect.configFiles`, `detect.dependencies` | detection (`detectProject`, `doctor`, the MCP `detect_project` tool) |
+| `usesVite` | the `vite` detection token, shadcn alias setup |
+| `ui` | shared UI-library ESLint rules (React today) |
+| `sourceExtensions` | default extensions for `fix-filenames` and `doctor`'s filename check |
+| `isProtectedFile(path)` | files `fix-filenames` never renames (routes, layouts, special files) |
+| `outputDirs`, `lintIgnores` | global ignores in the generated ESLint config, and asset-scan excludes (only the detected framework's folders, anchored at the project root) |
+| `tailwind` | CSS entry candidates, integration packages, and a `patchConfig` that wires Tailwind into the framework's config |
+| `eslint(ctx)` | packages, imports, and config entries for a fresh `eslint.config.mjs` |
+| `test` | runner packages and config/example templates |
+| `shadcn.supported` | whether `setup --tools shadcn` is allowed |
+
+Detection reads the project root once: one directory listing and one `package.json` read, shared by every check.
+
+## Adding a framework
+
+1. Create `src/frameworks/<id>.ts` exporting a `FrameworkAdapter`. Link the official guide each template follows in a comment.
+2. Register it in `FRAMEWORKS` in `src/frameworks/registry.ts`. Order matters: put it before any framework it builds on.
+3. Reuse the helpers in `src/frameworks/shared.ts` (`patchViteConfigForTailwind`, `patchPostcssForTailwind`, `reactEslint`, `stem`, ...) before writing new ones.
+4. Add tests in `tests/frameworks/`. The contract tests in `registry.test.ts` run against every registered adapter automatically. Add detection, special-file, and generated-config tests of your own.
+5. Smoke-test on a project created with the framework's official scaffolder: `volt-fast setup . --yes`, then the project's own lint, test, and build must pass.
+6. Add the framework to the table above and to the README.

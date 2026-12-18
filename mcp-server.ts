@@ -14,7 +14,8 @@ import {
 import { runDoctor } from './src/diagnostics/doctor.js';
 import type { GeneratorOptions, HuskySettings } from './src/generators/types.js';
 import { calculateDependencies } from './src/utils/calculate-deps.js';
-import { detectPackageManager, detectProjectTools } from './src/utils/detect-project.js';
+import { FRAMEWORK_IDS } from './src/frameworks/index.js';
+import { detectPackageManager, detectProject, detectProjectTools } from './src/utils/detect-project.js';
 import {
   calculateTestDependencies,
   testScripts,
@@ -64,8 +65,8 @@ server.registerTool(
     },
   },
   async ({ projectDir }) => {
-    const [detectedTools, packageManager] = await Promise.all([
-      detectProjectTools(projectDir),
+    const [{ framework, tools: detectedTools }, packageManager] = await Promise.all([
+      detectProject(projectDir),
       detectPackageManager(projectDir),
     ]);
 
@@ -76,6 +77,8 @@ server.registerTool(
           text: JSON.stringify(
             {
               packageManager,
+              framework: framework.id,
+              frameworkName: framework.name,
               detectedTools,
               hasTypeScript: detectedTools.includes('typescript'),
               hasNextjs: detectedTools.includes('nextjs'),
@@ -121,7 +124,7 @@ server.registerTool(
         .array(z.string())
         .optional()
         .describe(
-          "Override auto-detected tools. Valid values: 'nextjs', 'vite', 'typescript', 'tailwind'. Takes precedence over projectDir detection."
+          `Override auto-detected tools: at most one framework id (${FRAMEWORK_IDS.filter((id) => id !== 'generic').join(', ')}) plus any of 'vite', 'typescript', 'tailwind', 'react'. Takes precedence over projectDir detection.`
         ),
       packageManager: z
         .enum(['npm', 'yarn', 'pnpm', 'bun'])
@@ -240,7 +243,7 @@ server.registerTool(
           'Absolute path to the project directory. The framework and package manager are auto-detected from config files in this directory.'
         ),
       framework: z
-        .enum(['nextjs', 'vite', 'generic'])
+        .enum(FRAMEWORK_IDS)
         .optional()
         .describe("Target framework. Auto-detected from projectDir when omitted. Falls back to 'generic'."),
       packageManager: z
@@ -259,14 +262,12 @@ server.registerTool(
     let framework: TestFramework = inputFramework ?? 'generic';
     let pm: string = inputPm ?? 'npm';
 
-    const [detected, detectedPm] = await Promise.all([
-      detectProjectTools(projectDir),
+    const [detection, detectedPm] = await Promise.all([
+      detectProject(projectDir),
       detectPackageManager(projectDir),
     ]);
     if (!inputPm) pm = detectedPm;
-    if (!inputFramework) {
-      framework = detected.includes('nextjs') ? 'nextjs' : detected.includes('vite') ? 'vite' : 'generic';
-    }
+    if (!inputFramework) framework = detection.framework.id;
 
     const packages = calculateTestDependencies(framework, runner as TestRunner, hasTs);
     const scripts = testScripts(runner as TestRunner);

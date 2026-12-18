@@ -36,7 +36,7 @@ For anything beyond a small fix (new flag, new generator, behavior change), open
 1. Fork the repo and create a branch off `main`: `git checkout -b feat/short-description`
 2. Keep the change focused — one logical change per PR
 3. Follow the existing patterns in `src/generators/` and `src/utils/` (see [CLAUDE.md](CLAUDE.md) for the architecture map and hard constraints, e.g. ESLint flat-config only, commitlint opt-in, husky init ordering)
-4. Validate new flags in `src/cli/options.ts` (throw `UsageError`, before any write) and return findings through `src/diagnostics` rather than printing from checks. Destructive operations must go through `src/utils/path-safety.ts`. See [docs/roadmap.md](docs/roadmap.md) for planned work.
+4. Validate new flags in `src/cli/options.ts` (throw `UsageError`, before any write) and return findings through `src/diagnostics` rather than printing from checks. Destructive operations must go through `src/utils/path-safety.ts`. Framework-specific behavior belongs in a framework adapter (`src/frameworks/`), not in `if (framework === ...)` branches; see [docs/frameworks.md](docs/frameworks.md). See [docs/roadmap.md](docs/roadmap.md) for planned work.
 5. Add or update tests under `tests/` for any behavior change — `calculateDependencies`, `calculateTestDependencies`, and the generators are pure functions and should be unit tested directly
 6. Run `pnpm typecheck` and `pnpm test` locally before opening a PR
 7. Husky hooks run lint-staged and commitlint on commit — commit messages must follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`, etc.)

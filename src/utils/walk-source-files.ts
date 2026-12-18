@@ -2,7 +2,10 @@ import fs from 'fs-extra';
 import ignore from 'ignore';
 import path from 'path';
 
-export const DEFAULT_SOURCE_EXTENSIONS = ['ts', 'tsx', 'js', 'jsx', 'css', 'scss'];
+import { BASE_SOURCE_EXTENSIONS } from '../frameworks/types.js';
+
+/** Default extensions when the framework is unknown. */
+export const DEFAULT_SOURCE_EXTENSIONS = BASE_SOURCE_EXTENSIONS;
 
 const HARD_EXCLUDES = ['node_modules', '.git'];
 

@@ -141,8 +141,10 @@ export function assertCompatibleModes(flags: ModeFlags): { readOnly: boolean } {
   return { readOnly: readOnlyFlag !== null };
 }
 
-export const TEST_RUNNERS = ['vitest', 'jest', 'cypress'] as const;
-export type TestRunnerOption = (typeof TEST_RUNNERS)[number];
+import { TEST_RUNNERS, type TestRunner } from '../frameworks/types.js';
+
+export { TEST_RUNNERS };
+export type TestRunnerOption = TestRunner;
 
 /** Parses `--runner` for the `test` command. */
 export function parseRunner(input: string): TestRunnerOption {

@@ -6,6 +6,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import type { Tool } from '../cli/options.js';
 import { checkTestRunner } from '../diagnostics/checks.js';
+import { eslintTypescriptBlocker } from '../diagnostics/compat.js';
 import { loadProjectContext } from '../diagnostics/project-context.js';
 import { buildReport, type CommandReport, type Finding } from '../diagnostics/types.js';
 import {
@@ -23,15 +24,15 @@ import type {
 import {
   computeAssetScanPlan,
   DEFAULT_ASSET_DIRS,
-  DEFAULT_ASSET_EXCLUDES,
+  assetExcludes,
   DEFAULT_ASSET_EXTENSIONS,
   DEFAULT_ASSET_SOURCE_EXTENSIONS,
   gatherAssetUsage,
   type AssetScanPlan,
 } from '../utils/asset-scan.js';
 import { calculateDependencies } from '../utils/calculate-deps.js';
-import { computeRenamePlan } from '../utils/rename-plan.js';
-import { DEFAULT_SOURCE_EXTENSIONS, walkSourceFiles } from '../utils/walk-source-files.js';
+import { detectProject } from '../utils/detect-project.js';
+import { scanFilenames } from './filename-plan.js';
 
 /** `eslint@^9` -> `eslint`, `@scope/pkg@1` -> `@scope/pkg`. */
 export function packageName(spec: string): string {
@@ -111,6 +112,11 @@ export async function buildSetupCheckReport(input: {
     }
   }
 
+  const tsBlocker = tools.includes('eslint') ? eslintTypescriptBlocker(ctx.allDeps) : null;
+  if (tsBlocker) {
+    findings.push({ code: 'SETUP_ESLINT_TS_UNSUPPORTED', severity: 'error', message: tsBlocker, file: 'package.json' });
+  }
+
   if (tools.includes('shadcn') && !ctx.rootEntries.has('components.json')) {
     findings.push({
       code: 'SETUP_SHADCN_MISSING',
@@ -122,8 +128,7 @@ export async function buildSetupCheckReport(input: {
 
   let filenameViolations = 0;
   if (settings.filenameConvention) {
-    const sourceFiles = await walkSourceFiles(projectDir, DEFAULT_SOURCE_EXTENSIONS);
-    const plan = computeRenamePlan(sourceFiles, settings.filenameConvention);
+    const { plan } = await scanFilenames(projectDir, settings.filenameConvention);
     filenameViolations = plan.renames.length;
     if (plan.renames.length > 0) {
       findings.push({
@@ -148,10 +153,9 @@ export async function buildSetupCheckReport(input: {
 export async function buildFixFilenamesReport(
   projectDir: string,
   convention: FilenameConvention,
-  extensions: string[] = DEFAULT_SOURCE_EXTENSIONS
+  extensions?: string[]
 ): Promise<CommandReport> {
-  const files = await walkSourceFiles(projectDir, extensions);
-  const plan = computeRenamePlan(files, convention);
+  const { files, plan } = await scanFilenames(projectDir, convention, { extensions });
   const findings: Finding[] = [
     ...plan.renames.map(
       (rename): Finding => ({
@@ -182,7 +186,8 @@ export async function buildFixFilenamesReport(
 export type ScanAssetsInput = {
   assetDirs?: string[];
   extensions?: string[];
-  excludes?: string[];
+  /** Added to the default and framework excludes. */
+  extraExcludes?: string[];
 };
 
 /** Runs the asset scan once and returns both the raw plan (for `--fix`)
@@ -204,7 +209,7 @@ export async function scanAssetsWithReport(
       assetDirs,
       input.extensions ?? DEFAULT_ASSET_EXTENSIONS,
       DEFAULT_ASSET_SOURCE_EXTENSIONS,
-      input.excludes ?? DEFAULT_ASSET_EXCLUDES
+      assetExcludes((await detectProject(projectDir)).framework, input.extraExcludes)
     );
     plan = computeAssetScanPlan(assets, usage);
     total = assets.length;

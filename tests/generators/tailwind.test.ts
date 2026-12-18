@@ -14,6 +14,7 @@ vi.mock('consola', () => ({
 
 vi.mock('../../src/utils/find-config.js', () => ({
   getDefaultTailwindCssPath: vi.fn().mockReturnValue(null),
+  resolveTailwindCssPath: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock('../../src/utils/format.js', () => ({
