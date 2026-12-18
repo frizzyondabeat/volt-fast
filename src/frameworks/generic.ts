@@ -122,7 +122,8 @@ export const generic: FrameworkAdapter = {
   usesVite: false,
   ui: null,
   sourceExtensions: [],
-  outputDirs: ['dist', 'build'],
+  // `build/` is often authored code (scripts) outside a framework.
+  outputDirs: ['dist'],
   lintIgnores: [],
   // Overridden in the registry: with no known framework, protect every
   // framework's special files rather than risk breaking one.

@@ -50,7 +50,6 @@ import type { CommandReport } from './src/diagnostics/types.js';
 import { formatReportHuman, formatReportJson } from './src/output/report-output.js';
 import {
   DEFAULT_ASSET_DIRS,
-  DEFAULT_ASSET_EXCLUDES,
   deleteAssets,
   snapshotAssets,
 } from './src/utils/asset-scan.js';
@@ -1284,7 +1283,7 @@ async function runScanAssets(
   options: {
     assetDirs?: string[];
     extensions?: string[];
-    excludes?: string[];
+    extraExcludes?: string[];
     fix: boolean;
     dryRun: boolean;
     yes: boolean;
@@ -1398,7 +1397,7 @@ const scanAssetsCommand = new Command('scan-assets')
   )
   .option(
     '--exclude <dirs>',
-    'Comma-separated extra directories to exclude (default: .next,dist,build,.graphify)'
+    "Comma-separated extra directories to exclude (always excluded: .next, dist, build, .graphify, and the framework's build output)"
   )
   .option('--include <extensions>', 'Comma-separated asset extensions to scan')
   .option('--fix', 'Delete unused assets after confirmation')
@@ -1428,9 +1427,7 @@ const scanAssetsCommand = new Command('scan-assets')
         const fix: boolean = options?.fix ?? false;
         const scanInput = {
           assetDirs: options?.dir ? parseRelativeDirs(options.dir, '--dir') : undefined,
-          excludes: options?.exclude
-            ? [...DEFAULT_ASSET_EXCLUDES, ...parseRelativeDirs(options.exclude, '--exclude')]
-            : undefined,
+          extraExcludes: options?.exclude ? parseRelativeDirs(options.exclude, '--exclude') : undefined,
           extensions: options?.include ? parseExtensions(options.include) : undefined,
         };
         configureRun({ interactive: !yes, json });

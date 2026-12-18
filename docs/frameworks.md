@@ -31,6 +31,8 @@ Component files (`.astro`, `.vue`, and `.svelte` as that framework lands) are re
 
 When several frameworks match, the most specific wins: a meta-framework beats the UI library it builds on, and plain Vite is tried last because most frameworks also use Vite. A project matches no framework only when none of the config files or dependencies above is present; it then gets the generic setup, and `fix-filenames` protects every framework's special files to be safe.
 
+Special files only count where the framework looks for them. For Next.js, App Router names (`page`, `layout`, `icon`, ...) are protected under `app/` or `src/app/`; `middleware`, `proxy` and `instrumentation` at the project root or in `src/`; and `_app`, `_document` and `_error` in `pages/`. A `src/components/icon.tsx` is renamed like any other file.
+
 ### Known limitations
 
 - **pnpm 11+ build approvals.** pnpm refuses to install when a dependency's build script has not been approved (`ERR_PNPM_IGNORED_BUILDS`, common in fresh Nuxt projects for `esbuild`). Volt Fast's installs fail the same way until you run `pnpm approve-builds` or list the packages under `allowBuilds` in `pnpm-workspace.yaml`.
@@ -47,7 +49,7 @@ Each framework is one adapter object in `src/frameworks/<id>.ts`, registered in 
 | `ui` | shared UI-library ESLint rules (React today) |
 | `sourceExtensions` | default extensions for `fix-filenames` and `doctor`'s filename check |
 | `isProtectedFile(path)`, `protectedGlobs` | files `fix-filenames` never renames and the ESLint filename rule skips (routes, layouts, special files); a contract test keeps the two in sync |
-| `outputDirs`, `lintIgnores` | asset-scan excludes and global ignores in the generated ESLint config |
+| `outputDirs`, `lintIgnores` | global ignores in the generated ESLint config, and asset-scan excludes (only the detected framework's folders, anchored at the project root) |
 | `tailwind` | CSS entry candidates, integration packages, and a `patchConfig` that wires Tailwind into the framework's config |
 | `eslint(ctx)` | packages, imports, and config entries for a fresh `eslint.config.mjs` |
 | `test` | runner packages and config/example templates |

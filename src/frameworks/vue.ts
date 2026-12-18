@@ -10,7 +10,12 @@
  *  Cypress  → https://docs.cypress.io/app/component-testing/vue/overview
  *  Jest is not offered: the Vue docs recommend Vitest for Vite projects.
  */
-import { firstExisting, patchViteConfigForTailwind, VITE_CONFIGS } from './shared.js';
+import {
+  firstExisting,
+  patchViteConfigForTailwind,
+  VITE_CONFIGS,
+  vitestConfigExtendingVite,
+} from './shared.js';
 import type { EslintContribution, FileEntry, FrameworkAdapter } from './types.js';
 
 /** eslint-plugin-vue rules shared by Vue and Nuxt. */
@@ -35,19 +40,17 @@ async function vueVitest(projectDir: string, hasTs: boolean): Promise<FileEntry[
   const viteConfig = await firstExisting(projectDir, VITE_CONFIGS);
   const ext = hasTs ? 'ts' : 'js';
   const config = viteConfig
-    ? `import { configDefaults, defineConfig, mergeConfig } from 'vitest/config';
-import viteConfig from './${viteConfig}';
-
-export default mergeConfig(
-  viteConfig,
-  defineConfig({
-    test: {
-      environment: 'jsdom',
-      exclude: [...configDefaults.exclude, 'e2e/**'],
-    },
-  }),
-);
-`
+    ? vitestConfigExtendingVite({
+        viteConfigFile: viteConfig,
+        ts: hasTs,
+        vitestNames: ['configDefaults'],
+        body: `{
+  test: {
+    environment: 'jsdom',
+    exclude: [...configDefaults.exclude, 'e2e/**'],
+  },
+}`,
+      })
     : `import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vitest/config';
 

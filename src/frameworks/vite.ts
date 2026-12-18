@@ -6,7 +6,13 @@
  *  Jest    → ts-jest (or babel-jest) + jest-environment-jsdom
  *  Cypress → component testing, https://docs.cypress.io/guides/component-testing/react/overview
  */
-import { firstExisting, patchViteConfigForTailwind, reactEslint, VITE_CONFIGS } from './shared.js';
+import {
+  firstExisting,
+  patchViteConfigForTailwind,
+  reactEslint,
+  VITE_CONFIGS,
+  vitestConfigExtendingVite,
+} from './shared.js';
 import type { FileEntry, FrameworkAdapter } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -17,22 +23,18 @@ async function viteVitest(
   projectDir: string,
   hasTs: boolean
 ): Promise<FileEntry[]> {
-  // Detect which vite.config extension is present so we can import it correctly
-  const viteConfigFile = await firstExisting(projectDir, ['vite.config.ts', 'vite.config.js', 'vite.config.mts', 'vite.config.mjs']);
-  const viteConfigExt = viteConfigFile ? viteConfigFile.slice('vite.config.'.length) : null;
-
-  // Use mergeConfig to extend the existing Vite config non-destructively
-  const configContent = viteConfigExt
-    ? `import { defineConfig, mergeConfig } from 'vitest/config';
-import viteConfig from './vite.config${viteConfigExt === 'ts' ? '' : `.${viteConfigExt}`}';
-
-export default mergeConfig(viteConfig, defineConfig({
+  const viteConfigFile = await firstExisting(projectDir, VITE_CONFIGS);
+  const configContent = viteConfigFile
+    ? vitestConfigExtendingVite({
+        viteConfigFile,
+        ts: hasTs,
+        body: `{
   test: {
     environment: 'jsdom',
     globals: true,
   },
-}));
-`
+}`,
+      })
     : `import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
