@@ -45,6 +45,14 @@ export async function generateTailwindConfig(
   const framework = resolveFramework(options.detectedTools);
   if (framework.tailwind.patchConfig) {
     results.push(...(await framework.tailwind.patchConfig(options.projectDir, cssPath ?? '')));
+  } else if (framework.tailwind.packages.length === 0) {
+    // No recognized framework, so no build step to hook into: without one,
+    // Tailwind never generates any CSS.
+    consola.warn(
+      'No build tool was recognized, so Tailwind is not connected to a build step yet. ' +
+        'Add the integration for your setup: @tailwindcss/vite (Vite), @tailwindcss/postcss (PostCSS or webpack) ' +
+        'or @tailwindcss/cli (no bundler). See https://tailwindcss.com/docs/installation'
+    );
   }
 
   return results;

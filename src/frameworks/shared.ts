@@ -60,21 +60,46 @@ export function injectVitePlugin(
     : addImportLine(withPlugin, `import ${importName} from '${pkg}';`);
 }
 
-/** Adds the `@tailwindcss/vite` plugin to the project's vite.config. */
+/** Adds the `@tailwindcss/vite` plugin to the project's vite.config, as
+ * Tailwind's Vite guide does: into the existing `plugins` array, as a new
+ * `plugins` option of `defineConfig({ ... })`, or in a new vite.config when
+ * the project has none (Vite's vanilla and Lit templates ship without one;
+ * Vite loads it in place of its defaults, and a config with only `plugins`
+ * changes nothing else). */
 export async function patchViteConfigForTailwind(projectDir: string): Promise<FileEntry[]> {
   const configFile = await firstExisting(projectDir, VITE_CONFIGS);
   if (!configFile) {
-    consola.warn("No vite.config found — add tailwindcss() from '@tailwindcss/vite' to your Vite plugins yourself.");
-    return [];
+    const ts = await fs.pathExists(path.join(projectDir, 'tsconfig.json'));
+    return [
+      [
+        ts ? 'vite.config.ts' : 'vite.config.js',
+        `import tailwindcss from '@tailwindcss/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [tailwindcss()],
+});
+`,
+      ],
+    ];
   }
   const source = await fs.readFile(path.join(projectDir, configFile), 'utf-8');
   if (maskComments(source).includes('@tailwindcss/vite')) return [];
-  const patched = injectVitePlugin(source, 'tailwindcss', '@tailwindcss/vite', 'tailwindcss()');
+  const patched =
+    injectVitePlugin(source, 'tailwindcss', '@tailwindcss/vite', 'tailwindcss()') ??
+    addPluginsOption(source);
   if (!patched) {
     consola.warn(`No plugins array in ${configFile} — add tailwindcss() from '@tailwindcss/vite' yourself.`);
     return [];
   }
   return [[configFile, patched]];
+}
+
+/** Adds `plugins: [tailwindcss()]` as the first option of the first
+ * `defineConfig({`, for a config with no plugins yet. */
+function addPluginsOption(source: string): string | null {
+  const patched = replaceFirstActive(source, /defineConfig\(\s*\{/, (match) => `${match}\n  plugins: [tailwindcss()],`);
+  return patched && addImportLine(patched, "import tailwindcss from '@tailwindcss/vite';");
 }
 
 export const POSTCSS_CONFIGS = [
@@ -199,6 +224,16 @@ export function injectNestedVitePlugin(
   }
   return null;
 }
+
+/** Entry stylesheet names apps commonly use, for projects whose framework
+ * is not recognized; the first is created when none exists. */
+export const COMMON_CSS_ENTRIES = [
+  './src/style.css',
+  './src/index.css',
+  './src/styles.css',
+  './src/global.css',
+  './src/app.css',
+];
 
 /** Cypress E2E scaffold against a dev server at `baseUrl`. */
 export function cypressE2eFiles(hasTs: boolean, baseUrl: string): FileEntry[] {

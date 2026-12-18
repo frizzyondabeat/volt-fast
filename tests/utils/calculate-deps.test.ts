@@ -25,7 +25,9 @@ describe('calculateDependencies', () => {
     it('adds core eslint packages', () => {
       const deps = calculateDependencies(['eslint'], ['react']);
       expect(deps).toContain('eslint@^9');
-      expect(deps).toContain('@eslint/js');
+      // Regression: an unpinned @eslint/js resolved to 10.x, which needs
+      // eslint@^10, and npm refused the whole install.
+      expect(deps).toContain('@eslint/js@^9');
       expect(deps).toContain('eslint-plugin-react@^7.37');
       expect(deps).toContain('eslint-plugin-react-hooks@^7.1');
       expect(deps).toContain('eslint-plugin-check-file');

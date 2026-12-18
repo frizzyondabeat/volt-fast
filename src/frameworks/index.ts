@@ -6,6 +6,7 @@ export {
   generic,
   getFramework,
   resolveFramework,
+  shadcnSupported,
   sourceExtensionsFor,
   type ProjectSignals,
 } from './registry.js';

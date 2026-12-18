@@ -84,12 +84,41 @@ describe('generateTailwindConfig — vite.config patching', () => {
     expect(viteEntry).toBeTruthy();
   });
 
-  it('returns empty array when no vite.config is found', async () => {
+  it('creates a vite.config with the plugin when there is none (Vite vanilla and Lit templates)', async () => {
     vi.mocked(fs.pathExists).mockResolvedValue(false as never);
 
     const files = await generateTailwindConfig(baseOptions);
 
     expect(vi.mocked(fs.writeFile)).not.toHaveBeenCalled();
-    expect(files).toEqual([]);
+    expect(files).toEqual([
+      [
+        'vite.config.js',
+        "import tailwindcss from '@tailwindcss/vite';\nimport { defineConfig } from 'vite';\n\nexport default defineConfig({\n  plugins: [tailwindcss()],\n});\n",
+      ],
+    ]);
+  });
+
+  it('creates vite.config.ts in a TypeScript project', async () => {
+    vi.mocked(fs.pathExists).mockImplementation(async (p) => String(p).endsWith('tsconfig.json'));
+
+    const files = await generateTailwindConfig(baseOptions);
+
+    expect(files.map(([p]) => p)).toEqual(['vite.config.ts']);
+  });
+
+  it('adds a plugins option to a config that has none', async () => {
+    vi.mocked(fs.pathExists).mockImplementation(async (p) => String(p).endsWith('vite.config.ts'));
+    vi.mocked(fs.readFile).mockResolvedValue(
+      `import { defineConfig } from 'vite';\n\nexport default defineConfig({\n  server: { port: 3000 },\n});\n` as never
+    );
+
+    const files = await generateTailwindConfig(baseOptions);
+
+    expect(files).toEqual([
+      [
+        'vite.config.ts',
+        "import { defineConfig } from 'vite';\nimport tailwindcss from '@tailwindcss/vite';\n\nexport default defineConfig({\n  plugins: [tailwindcss()],\n  server: { port: 3000 },\n});\n",
+      ],
+    ]);
   });
 });

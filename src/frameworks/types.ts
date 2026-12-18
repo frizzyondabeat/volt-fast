@@ -71,7 +71,16 @@ export type FrameworkAdapter = {
   /** A project uses this framework when any config file exists at its root
    * or any dependency is declared in package.json. Adapters are tried in
    * registry order, most specific first. */
-  detect: { configFiles: string[]; dependencies: string[] };
+  detect: {
+    configFiles: string[];
+    dependencies: string[];
+    /** When set, the project must also declare at least one of these
+     * dependencies (Vite counts as Vite + React only when `react` is there). */
+    requiresDependency?: string[];
+  };
+  /** Shown next to "<name> detected" in `doctor`, to explain what the
+   * adapter does and does not cover. */
+  note?: string;
   /** True when the framework builds with Vite (and has a vite.config). */
   usesVite: boolean;
   ui: UiLibrary;
@@ -100,5 +109,11 @@ export type FrameworkAdapter = {
   test: TestIntegration;
   /** shadcn/ui only supports some frameworks officially. `srcDir` is where
    * the `@/*` alias points when it is not `src/` (React Router's `app/`). */
-  shadcn: { supported: boolean; srcDir?: string };
+  shadcn: {
+    supported: boolean;
+    srcDir?: string;
+    /** Supported only when the project depends on `react` (projects with no
+     * recognized framework: shadcn/ui is React-only). */
+    requiresReact?: boolean;
+  };
 };

@@ -47,7 +47,7 @@
 
 ## Features
 
-- Detects your framework and adapts every command to it: Next.js, Vite (React), Astro, Vue, Nuxt, Svelte, SvelteKit, Angular, React Router (and Remix v2), Solid and SolidStart (see [supported frameworks](docs/frameworks.md))
+- Detects your framework and adapts every command to it: Next.js, Vite (React), Astro, Vue, Nuxt, Svelte, SvelteKit, Angular, React Router (and Remix v2), Solid and SolidStart (see [supported frameworks](docs/frameworks.md)). Other frameworks get a safe, framework-neutral setup ([details](docs/frameworks.md#frameworks-volt-fast-does-not-know))
 - Installs selected tooling dependencies using your detected package manager
 - Generates ready-to-use config files for:
   - Tailwind CSS

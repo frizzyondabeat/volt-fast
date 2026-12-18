@@ -1,6 +1,6 @@
 {
   "name": "@frizzyondabeat/volt-fast",
-  "version": "2.0.0-beta.0",
+  "version": "2.0.0-beta.1",
   "description": "A CLI that adds Tailwind CSS, ESLint, Prettier, Husky, Commitlint and test runners to an existing project, adapted to its framework: Next.js, Vite, Astro, Vue, Nuxt, Svelte, SvelteKit, Angular, React Router, Solid and SolidStart",
   "type": "module",
   "bin": {

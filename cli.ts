@@ -59,7 +59,7 @@ import { eslintTypescriptBlocker } from './src/diagnostics/compat.js';
 import { loadProjectContext } from './src/diagnostics/project-context.js';
 import { detectPackageManager, detectProject } from './src/utils/detect-project.js';
 import { resolveTailwindCssPath } from './src/utils/find-config.js';
-import { assertRunnerSupported } from './src/frameworks/index.js';
+import { assertRunnerSupported, shadcnSupported } from './src/frameworks/index.js';
 import { loadImportAliases } from './src/utils/import-aliases.js';
 import { applyRenamePlan } from './src/utils/rename-project.js';
 import { calculateTestDependencies, testScripts } from './src/utils/test-deps.js';
@@ -646,9 +646,11 @@ Continue?`,
         const blocker = eslintTypescriptBlocker((await loadProjectContext(resolvedDir)).allDeps);
         if (blocker) throw new UsageError(blocker);
       }
-      if (selectedTools.includes('shadcn') && !framework.shadcn.supported) {
+      if (selectedTools.includes('shadcn') && !shadcnSupported(framework, detected)) {
         throw new UsageError(
-          `shadcn/ui has no official support for ${framework.name}; remove "shadcn" from the selected tools.`
+          framework.shadcn.supported
+            ? 'shadcn/ui needs React, and this project does not depend on react; remove "shadcn" from the selected tools.'
+            : `shadcn/ui has no official support for ${framework.name}; remove "shadcn" from the selected tools.`
         );
       }
 
