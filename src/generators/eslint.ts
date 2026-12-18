@@ -84,6 +84,15 @@ function findConfigArray(sourceFile: SourceFile): ArrayLiteralExpression | null 
   return null;
 }
 
+/** The filename-convention rule, skipping files whose names the framework
+ * requires (routes, special files), which `fix-filenames` never renames. */
+function checkFileEntry(convention: FilenameConvention, protectedGlobs: string[]): string {
+  const ignores = protectedGlobs.length > 0
+    ? `ignores: [${protectedGlobs.map((glob) => `'${glob}'`).join(', ')}], `
+    : '';
+  return `{ ${ignores}plugins: { 'check-file': checkFile }, rules: { 'check-file/filename-naming-convention': ['error', { '**/*': '${convention}' }, { ignoreMiddleExtensions: true }] } }`;
+}
+
 export async function generateEslintConfig(
   options: GeneratorOptions
 ): Promise<[string, string][]> {
@@ -124,9 +133,7 @@ export async function generateEslintConfig(
     const newImports: string[] = [
       importStatement('checkFile', 'eslint-plugin-check-file'),
     ];
-    const newEntries: string[] = [
-      `{ plugins: { 'check-file': checkFile }, rules: { 'check-file/filename-naming-convention': ['error', { '**/*': '${convention}' }, { ignoreMiddleExtensions: true }] } }`,
-    ];
+    const newEntries: string[] = [checkFileEntry(convention, resolveFramework(detectedTools).protectedGlobs)];
     if (hasPrettier && !existing.includes('eslint-config-prettier')) {
       newImports.unshift(importStatement('prettierConfig', 'eslint-config-prettier'));
       newEntries.push('prettierConfig');
@@ -187,6 +194,10 @@ export async function generateEslintConfig(
     ...contribution.imports,
     "import checkFile from 'eslint-plugin-check-file';",
   ];
+  // UI frameworks run in the browser: without its globals, `no-undef` flags
+  // `window`/`document` in plain JS and component files.
+  const browser = framework.ui !== null || hasReact;
+  if (browser) importLines.push("import globals from 'globals';");
   if (hasTs) importLines.push("import tseslint from 'typescript-eslint';");
   if (hasPrettier)
     importLines.push("import prettierConfig from 'eslint-config-prettier';");
@@ -201,6 +212,7 @@ export async function generateEslintConfig(
     `{ ignores: [${ignores.map((glob) => `'${glob}'`).join(', ')}] }`,
     'js.configs.recommended',
   ];
+  if (browser) configEntries.push('{ languageOptions: { globals: { ...globals.browser } } }');
   if (hasTs) configEntries.push('...tseslint.configs.recommended');
   configEntries.push(...contribution.entries);
   if (hasPrettier) configEntries.push('prettierConfig');
@@ -211,9 +223,7 @@ export async function generateEslintConfig(
   // tests, root config files) for no benefit.
   if (isReact) configEntries.push(`{ settings: { react: { version: 'detect' } } }`);
 
-  configEntries.push(
-    `{ plugins: { 'check-file': checkFile }, rules: { 'check-file/filename-naming-convention': ['error', { '**/*': '${convention}' }, { ignoreMiddleExtensions: true }] } }`
-  );
+  configEntries.push(checkFileEntry(convention, framework.protectedGlobs));
 
   const configContent = await formatCode(
     `${importLines.join('\n')}

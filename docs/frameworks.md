@@ -9,6 +9,8 @@ Volt Fast detects the framework a project uses and adapts every command to it: w
 | Next.js | `next.config.*` or the `next` dependency | `@tailwindcss/postcss` in `postcss.config.mjs` | React, React Hooks, `@next/eslint-plugin-next` (core web vitals) | Vitest, Jest (`next/jest`), Cypress E2E | ✅ |
 | Vite (React) | `vite.config.*` or the `vite` dependency | `@tailwindcss/vite` plugin in `vite.config` | React, React Hooks | Vitest, Jest, Cypress component testing | ✅ |
 | Astro | `astro.config.*` or the `astro` dependency | `@tailwindcss/vite` under `vite.plugins` in `astro.config` | `eslint-plugin-astro` (+ React rules for React islands) | Vitest (`getViteConfig`), Cypress E2E | ✅ (React islands) |
+| Nuxt | `nuxt.config.*` or the `nuxt` dependency | `@tailwindcss/vite` under `vite.plugins` and the CSS entry in `css`, both in `nuxt.config` | `eslint-plugin-vue` (`flat/essential`), `no-undef` off for auto-imports, single-word page/layout names allowed | Vitest (`@nuxt/test-utils`, `environment: 'nuxt'`), Cypress E2E | ❌ (shadcn-vue is a community port) |
+| Vue | the `vue` dependency (Vite) | `@tailwindcss/vite` plugin in `vite.config` | `eslint-plugin-vue` (`flat/essential`, as `create-vue` uses), TypeScript parser for `<script lang="ts">` | Vitest (`@vue/test-utils`, jsdom), Cypress component testing | ❌ (shadcn-vue is a community port) |
 | Generic | anything else | CSS import only | React rules only if the project depends on `react` | Vitest, Jest (Node), Cypress E2E | delegated to `shadcn init` |
 
 More frameworks are being added; progress is tracked in [roadmap.md](roadmap.md#multi-framework-support).
@@ -19,9 +21,13 @@ More frameworks are being added; progress is tracked in [roadmap.md](roadmap.md#
 |-----------|-----------|
 | Next.js | App Router special files (`page`, `layout`, `route`, `loading`, `error`, `not-found`, `template`, `default`, metadata files like `icon` and `opengraph-image`, ...), `middleware`/`proxy`, `instrumentation`, everything under `pages/` or `src/pages/` |
 | Astro | everything under `src/pages/` (file name = URL), `[param]` files anywhere, `src/middleware.*`, `src/env.d.ts`, `src/content.config.*`, `src/live.config.*`, `src/actions/index.*` |
+| Nuxt | everything under `pages/`, `layouts/`, `middleware/`, `plugins/` (with or without the Nuxt 4 `app/` prefix) and `server/`, `[param]` files, `app.vue`, `error.vue`, `app.config.*` |
+| Vue | nothing: Vue Router maps routes in code |
 | Generic | the union of all of the above |
 
-Component files (`.astro`, and `.vue`/`.svelte` as those frameworks land) are renamed like any other source file, and relative imports inside them are rewritten, since TypeScript cannot parse them.
+The generated ESLint filename-convention rule (`eslint-plugin-check-file`) skips the same files, so `eslint .` and `fix-filenames` agree.
+
+Component files (`.astro`, `.vue`, and `.svelte` as that framework lands) are renamed like any other source file, and relative imports inside them are rewritten, since TypeScript cannot parse them.
 
 When several frameworks match, the most specific wins: a meta-framework beats the UI library it builds on, and plain Vite is tried last because most frameworks also use Vite. A project matches no framework only when none of the config files or dependencies above is present; it then gets the generic setup, and `fix-filenames` protects every framework's special files to be safe.
 
@@ -29,6 +35,7 @@ Special files only count where the framework looks for them. For Next.js, App Ro
 
 ### Known limitations
 
+- **pnpm 11+ build approvals.** pnpm refuses to install when a dependency's build script has not been approved (`ERR_PNPM_IGNORED_BUILDS`, common in fresh Nuxt projects for `esbuild`). Volt Fast's installs fail the same way until you run `pnpm approve-builds` or list the packages under `allowBuilds` in `pnpm-workspace.yaml`.
 - **TypeScript 7.** typescript-eslint does not support TypeScript 7 yet (its peer range is `<6.1`). `setup --tools eslint` refuses to run on a TypeScript 7 project instead of failing halfway through the install, and `doctor` reports it as `ESLINT_TS_UNSUPPORTED`. Keep your current linter (recent `create-vite` templates use oxlint) or pin `typescript` to `~6`.
 
 ## How it works
@@ -41,7 +48,7 @@ Each framework is one adapter object in `src/frameworks/<id>.ts`, registered in 
 | `usesVite` | the `vite` detection token, shadcn alias setup |
 | `ui` | shared UI-library ESLint rules (React today) |
 | `sourceExtensions` | default extensions for `fix-filenames` and `doctor`'s filename check |
-| `isProtectedFile(path)` | files `fix-filenames` never renames (routes, layouts, special files) |
+| `isProtectedFile(path)`, `protectedGlobs` | files `fix-filenames` never renames and the ESLint filename rule skips (routes, layouts, special files); a contract test keeps the two in sync |
 | `outputDirs`, `lintIgnores` | global ignores in the generated ESLint config, and asset-scan excludes (only the detected framework's folders, anchored at the project root) |
 | `tailwind` | CSS entry candidates, integration packages, and a `patchConfig` that wires Tailwind into the framework's config |
 | `eslint(ctx)` | packages, imports, and config entries for a fresh `eslint.config.mjs` |

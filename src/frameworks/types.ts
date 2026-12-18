@@ -41,9 +41,14 @@ export type TailwindIntegration = {
   cssCandidates: string[];
   /** Extra packages beyond `tailwindcss` itself. */
   packages: string[];
-  /** Patches the framework's own config to load Tailwind. Returns the files
-   * to write (nothing when already configured or when there is no config). */
-  patchConfig?: (projectDir: string) => Promise<FileEntry[]>;
+  /** Patches the framework's own config to load Tailwind (and, where the
+   * framework registers global CSS in its config, the CSS entry `cssPath`).
+   * Returns the files to write (nothing when already configured or when
+   * there is no config). */
+  patchConfig?: (projectDir: string, cssPath: string) => Promise<FileEntry[]>;
+  /** True when `patchConfig` also registers the CSS entry (Nuxt's `css`
+   * option), so the user does not need to import it themselves. */
+  registersCss?: boolean;
 };
 
 export type TestIntegration = {
@@ -77,6 +82,9 @@ export type FrameworkAdapter = {
   /** Files whose names the framework requires (routes, special files), so
    * `fix-filenames` must never rename them. Receives a POSIX relative path. */
   isProtectedFile: (posixPath: string) => boolean;
+  /** The same files as `isProtectedFile`, as globs: the generated ESLint
+   * filename-convention rule skips them. Kept in sync by tests. */
+  protectedGlobs: string[];
   tailwind: TailwindIntegration;
   eslint: (ctx: EslintContext) => EslintContribution;
   test: TestIntegration;

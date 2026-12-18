@@ -209,6 +209,7 @@ export const vite: FrameworkAdapter = {
   outputDirs: ['dist'],
   lintIgnores: [],
   isProtectedFile: () => false,
+  protectedGlobs: [],
   tailwind: {
     cssCandidates: ['./src/index.css'],
     packages: ['@tailwindcss/vite'],

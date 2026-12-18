@@ -35,6 +35,7 @@ export function calculateDependencies(
       ...contribution.packages,
       'eslint-plugin-check-file'
     );
+    if (framework.ui !== null || detectedTools.includes('react')) deps.push('globals');
     if (hasTs) deps.push('typescript-eslint');
     if (hasPrettier) deps.push('eslint-config-prettier');
   }
