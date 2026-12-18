@@ -47,7 +47,7 @@
 
 ## Features
 
-- Detects project context (Next.js, Vite, TypeScript)
+- Detects your framework and toolchain and adapts every command to it (see [supported frameworks](docs/frameworks.md))
 - Installs selected tooling dependencies using your detected package manager
 - Generates ready-to-use config files for:
   - Tailwind CSS
@@ -101,7 +101,8 @@ Installs and configures frontend tooling into an existing project.
 - Prompts you to select from: Tailwind CSS, ESLint, Prettier, Husky, Commitlint, Shadcn UI (pass `--tools` to skip the prompt)
 - `--yes` without `--tools` enables everything **except Shadcn UI**: `shadcn init` is an interactive third-party CLI, so it is opt-in (`--tools eslint,prettier,shadcn`). When requested with `--yes`, it runs as `shadcn init --yes --defaults` with stdin closed
 - Detects your package manager and installs all required dependencies
-- Writes config files based on your selections and detected project type
+- Writes config files based on your selections and detected framework ([what changes per framework](docs/frameworks.md))
+- Refuses ESLint on TypeScript 7+ projects before installing anything, because typescript-eslint does not support TypeScript 7 yet
 
 **Flow:**
 
@@ -127,7 +128,7 @@ volt-fast setup ./my-app --check --tools eslint,prettier,husky
 Scaffolds a test runner into an existing project, following the official framework guides.
 
 - `projectdir` is optional — if omitted, the CLI prompts for the target directory
-- Auto-detects your framework (Next.js → Vite → generic Node)
+- Auto-detects your framework (see [supported frameworks](docs/frameworks.md); falls back to a generic Node setup)
 - Prompts you to choose Vitest, Jest, or Cypress (or pass `--runner`; `--yes` defaults to Vitest)
 - `--check` reports whether a test runner is installed, configured, and wired to a `test` script
 - Aborts without overwriting if a runner config already exists
@@ -252,12 +253,12 @@ Issues found. 0 error(s), 3 warning(s), 1 info, 1 passed
 | Area | What it checks |
 |------|----------------|
 | `package.json` | present and valid JSON |
-| Framework | Next.js / Vite detected; config present without its dependency |
+| Framework | which [supported framework](docs/frameworks.md) the project uses; config present without its dependency |
 | Package manager | lockfiles from several managers; `packageManager` field disagreeing with the lockfile; no lockfile |
 | TypeScript | `tsconfig.json` parses (comments and trailing commas allowed); `typescript` installed |
-| ESLint | config present without `eslint`; several configs; legacy `.eslintrc*` on ESLint 9+; missing `lint` script |
+| ESLint | config present without `eslint`; several configs; legacy `.eslintrc*` on ESLint 9+; missing `lint` script; typescript-eslint on TypeScript 7+ (unsupported) |
 | Prettier | config present without `prettier`; several configs |
-| Tailwind CSS | config present without `tailwindcss`; Tailwind 3 without a config |
+| Tailwind CSS | config present without `tailwindcss`; Tailwind 3 without a config; Tailwind 4 without the framework's integration package (`@tailwindcss/vite`, `@tailwindcss/postcss`, ...) |
 | Test runner | Vitest, Jest, Cypress, Playwright: config without dependency, missing or placeholder `test` script |
 | Husky | `.husky` without `husky` or vice versa; missing `prepare` script; hooks calling scripts that do not exist; `commitlint` hook without `@commitlint/cli` |
 | Dependencies | package in both `dependencies` and `devDependencies`; declared but not installed |
