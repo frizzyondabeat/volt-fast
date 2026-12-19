@@ -102,13 +102,18 @@ Installs and configures frontend tooling into an existing project.
 - `--yes` without `--tools` enables everything **except Shadcn UI**: `shadcn init` is an interactive third-party CLI, so it is opt-in (`--tools eslint,prettier,shadcn`). When requested with `--yes`, it runs as `shadcn init --yes --defaults` with stdin closed
 - Detects your package manager and installs all required dependencies
 - Writes config files based on your selections and detected framework ([what changes per framework](docs/frameworks.md))
-- Refuses ESLint on TypeScript 7+ projects before installing anything, because typescript-eslint does not support TypeScript 7 yet
+- Stops before installing anything (exit `2`) when finishing would leave the project broken:
+  - no `package.json`, or one that is not valid JSON
+  - ESLint on TypeScript 7+, which typescript-eslint does not support yet
+  - ESLint over a legacy `.eslintrc*` (or `eslintConfig` in `package.json`): ESLint 9 ignores it, so your lint would stop working. Migrate first with `npx @eslint/migrate-config .eslintrc.json`
+  - Tailwind CSS over Tailwind 3: upgrade first with `npx @tailwindcss/upgrade`
+- Safe to run again: a second run leaves a project it already set up unchanged
 
 **Flow:**
 
 1. Choose target project directory
 2. Select tools to configure
-3. For Husky: choose which hooks to enable (pre-commit lint, pre-push typecheck, commitlint)
+3. For Husky: choose which hooks to enable (pre-commit lint and format of staged files, tests, pre-push build, commitlint)
 4. For Tailwind: optionally specify the CSS entry file path
 5. Choose a filename convention (kebab-case, camelCase, PascalCase) — only asked when ESLint is selected
 6. React projects only: optionally copy a set of custom React hooks (`useDebounce`, `useMediaQuery`, ...) into `hooks/`. Not asked with `--yes`, or for Vue, Svelte, Angular, Solid and other non-React projects
@@ -366,9 +371,11 @@ Each finding is `{ code, severity, message, file?, fix? }`.
 | `eslint.config.mjs` | ESLint (v9 flat config) |
 | `prettier.config.mjs` | Prettier |
 | `tailwind.css` (or custom path) | Tailwind CSS |
-| `.husky/pre-commit` | Husky |
-| `.husky/pre-push` | Husky |
+| `.husky/pre-commit` | Husky: runs [lint-staged](https://github.com/lint-staged/lint-staged), plus tests when chosen |
+| `.lintstagedrc.json` | Husky: ESLint `--fix` on staged source files, and Prettier when "format on commit" is chosen (an existing lint-staged config is kept) |
+| `.husky/pre-push` | Husky: runs the `build` script |
 | `.husky/commit-msg` | Husky + Commitlint (when both selected) |
+| `"prepare": "husky"` in `package.json` | Husky: installs the hooks for everyone who clones the repo (added to an existing `prepare` script) |
 | `commitlint.config.mjs` | Commitlint |
 | `tsconfig.json` path aliases | Shadcn UI |
 | `vite.config.ts` / `vite.config.js` patched | Shadcn UI (Vite projects) |

@@ -1,4 +1,4 @@
-import { majorVersion } from './project-context.js';
+import { majorVersion, type ProjectContext } from './project-context.js';
 
 /** Highest TypeScript major that typescript-eslint supports. Its latest
  * release (8.76) declares `typescript: >=4.8.4 <6.1.0`; TypeScript 7 is the
@@ -15,4 +15,57 @@ export function eslintTypescriptBlocker(allDeps: Record<string, string>): string
     `(it supports TypeScript up to ${TYPESCRIPT_ESLINT_MAX_TS_MAJOR}.0). ` +
     'Keep your current linter (e.g. oxlint), or pin typescript to ~6 before adding ESLint.'
   );
+}
+
+const ESLINT_FLAT_CONFIGS = ['eslint.config.js', 'eslint.config.mjs', 'eslint.config.cjs', 'eslint.config.ts', 'eslint.config.mts', 'eslint.config.cts'];
+const ESLINT_LEGACY_CONFIGS = ['.eslintrc', '.eslintrc.js', '.eslintrc.cjs', '.eslintrc.json', '.eslintrc.yml', '.eslintrc.yaml'];
+
+export type SetupBlocker = { code: string; message: string; file?: string };
+
+/**
+ * Reasons `setup` must stop before installing anything, because finishing
+ * would leave the project broken. Empty when setup can go ahead.
+ */
+export function setupBlockers(ctx: ProjectContext, tools: readonly string[]): SetupBlocker[] {
+  if (ctx.pkgProblem === 'missing') {
+    return [{
+      code: 'SETUP_NO_PACKAGE_JSON',
+      message: `No package.json in ${ctx.dir}. Run setup inside a JavaScript project (or create one with your framework's starter first).`,
+    }];
+  }
+  if (ctx.pkgProblem === 'invalid') {
+    return [{ code: 'SETUP_INVALID_PACKAGE_JSON', message: 'package.json is not valid JSON; fix it before running setup.', file: 'package.json' }];
+  }
+
+  const blockers: SetupBlocker[] = [];
+  if (tools.includes('eslint')) {
+    const ts = eslintTypescriptBlocker(ctx.allDeps);
+    if (ts) blockers.push({ code: 'SETUP_ESLINT_TS_UNSUPPORTED', message: ts, file: 'package.json' });
+
+    const hasFlat = ESLINT_FLAT_CONFIGS.some((file) => ctx.rootEntries.has(file));
+    const legacy = ESLINT_LEGACY_CONFIGS.find((file) => ctx.rootEntries.has(file))
+      ?? (ctx.pkg && 'eslintConfig' in ctx.pkg ? 'package.json "eslintConfig"' : undefined);
+    if (legacy && !hasFlat) {
+      blockers.push({
+        code: 'SETUP_ESLINT_LEGACY_CONFIG',
+        message:
+          `This project uses a legacy ESLint config (${legacy}). Setup installs ESLint 9, which ignores it, so your current lint would stop working. ` +
+          'Migrate to a flat config first (npx @eslint/migrate-config .eslintrc.json), or leave "eslint" out of --tools.',
+        file: legacy.startsWith('package.json') ? 'package.json' : legacy,
+      });
+    }
+  }
+  if (tools.includes('tailwind')) {
+    const major = majorVersion(ctx.allDeps.tailwindcss);
+    if (major !== null && major < 4) {
+      blockers.push({
+        code: 'SETUP_TAILWIND_V3',
+        message:
+          `This project uses Tailwind CSS ${major}. Setup configures Tailwind 4, and mixing the two breaks the build. ` +
+          'Upgrade first with the official tool (npx @tailwindcss/upgrade), or leave "tailwind" out of --tools.',
+        file: 'package.json',
+      });
+    }
+  }
+  return blockers;
 }
