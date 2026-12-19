@@ -225,9 +225,9 @@ Scans a project for static assets (images, fonts) that no source file references
 - Always skips `node_modules`, `.git`, `.next`, `dist`, `build`, `.graphify`, and the detected framework's own build output at the project root (for Next.js, `out/`). Extend with `--exclude`
 - Treats `favicon.ico` and `apple-touch-icon*.png` at the root of `public/`/`static/` as used: browsers request them by URL convention
 - Reports each asset in one of four buckets:
-  - **used** — referenced directly in source
+  - **used** — its filename appears in source as a whole name (`old-logo.png` does not count for `logo.png`), including URL-encoded (`space%20name.png`) and with a query (`hero.png?v=2`)
   - **source original** — not referenced itself, but a same-name derivative (e.g. `logo.png` next to a referenced `logo.webp`) is — kept as a build input, not flagged
-  - **dynamic — needs manual review** — not referenced directly, but a source file looks like it builds the path at runtime (a template literal or `.replace()` near that asset's directory) — never auto-resolved or deleted
+  - **dynamic — needs manual review** — not referenced directly, but it may be: a source file builds a path that could produce its URL (`` `/${name}.png` ``, `` `/icons/${i}.svg` ``, `'/flags/' + code`), names its folder in a template literal or `.replace()`, or names it in other letter case (which breaks on case-sensitive servers) — never auto-resolved or deleted
   - **unused** — no evidence of use anywhere; the only bucket `--fix` deletes
 - Default mode is report-only — nothing is deleted unless you pass `--fix`, and `--fix` always asks for confirmation unless `--yes`
 
