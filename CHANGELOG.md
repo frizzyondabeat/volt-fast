@@ -2,6 +2,18 @@
 
 All notable changes to Volt Fast. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- **`scan-assets --fix` could delete images that were in use:**
+  - images in the root of `public/` loaded through a template string (`` `/${name}.png` ``)
+  - URL-encoded references (`/space%20name.png`)
+
+  Template-string images are now kept as *dynamic — needs manual review*, and encoded references count as *used*. An image referenced in other letter case (`/upper.png` for `UPPER.PNG`) is also kept for review instead of being deleted.
+- **A longer filename hid an unused image:** `old-logo.png` in source counted as a use of `logo.png`. Names now match whole.
+- **`scan-assets` and `doctor` slowed down sharply on large projects.** Each asset was searched for in every file. Now every file is read once into an index of the names it mentions. A project with 10,000 images and 20,000 source files scans in under a second, down from over five. Lockfiles are no longer read.
+
 ## 2.0.0-beta.2
 
 ### Fixed
