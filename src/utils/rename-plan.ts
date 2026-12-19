@@ -11,6 +11,9 @@ export type RenamePlan = {
   conflicts: RenamePlanConflict[];
 };
 
+/** Extensions an import may leave out, so `./x` can mean any of them. */
+const IMPORTABLE_EXT = /\.(tsx?|jsx?|mts|cts|mjs|cjs)$/i;
+
 function toPosix(relPath: string): string {
   return relPath.split(path.sep).join('/');
 }
@@ -71,6 +74,35 @@ export function computeRenamePlan(
       const target = targets.find((t) => t.source === sources[0])!.target;
       conflicts.push({ targetPath: target, sources });
       for (const source of sources) conflictSources.add(source);
+    }
+  }
+
+  // Different files, same import: `MyButton.tsx` -> `my-button.tsx` next to
+  // an existing `my-button.ts` leaves `./my-button` resolving to only one of
+  // them. Flagged when a rename creates the clash, not for pairs the project
+  // already had.
+  // Checked against where every file ends up: a file held back by a
+  // conflict stays at its own path, which can clash with another rename, so
+  // repeat until nothing new is held back.
+  const importConflicts = new Set<string>();
+  for (let changedThisRound = true; changedThisRound; ) {
+    changedThisRound = false;
+    const importGroups = new Map<string, { entry: (typeof targets)[number]; finalPath: string }[]>();
+    for (const entry of targets) {
+      const finalPath = conflictSources.has(entry.source) ? entry.source : entry.target;
+      if (!IMPORTABLE_EXT.test(finalPath)) continue;
+      const key = finalPath.replace(IMPORTABLE_EXT, '').toLowerCase();
+      const group = importGroups.get(key);
+      if (group) group.push({ entry, finalPath });
+      else importGroups.set(key, [{ entry, finalPath }]);
+    }
+    for (const [key, group] of importGroups) {
+      const renamed = group.filter(({ entry }) => entry.changed && !conflictSources.has(entry.source));
+      if (group.length < 2 || renamed.length === 0 || importConflicts.has(key)) continue;
+      importConflicts.add(key);
+      conflicts.push({ targetPath: group[0].finalPath.replace(IMPORTABLE_EXT, ''), sources: group.map(({ entry }) => entry.source) });
+      for (const { entry } of group) conflictSources.add(entry.source);
+      changedThisRound = true;
     }
   }
 

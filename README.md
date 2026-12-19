@@ -185,8 +185,11 @@ Scans a project's source files, renames any that don't match a chosen naming con
 - Scans `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.scss` files by default, plus your framework's component files (`.astro`, `.vue`, `.svelte`, Angular `.html` templates); override with `--include`
 - Never renames files whose name the framework depends on: routes (Next.js `pages/`, Astro `src/pages/`, Nuxt `pages/`, SvelteKit `+page.svelte`, React Router `app/routes/`, SolidStart `src/routes/`), special files (`page.tsx`, `layout.tsx`, `middleware.ts`, `hooks.server.ts`, ...) and dynamic `[param]` files. See [supported frameworks](docs/frameworks.md)
 - Respects the target project's `.gitignore` (including nested ones), plus always skips `node_modules` and `.git`
-- Renames + rewrites relative imports, barrel re-exports, dynamic `import()`, and `require()` calls via [ts-morph](https://ts-morph.com)
-- Files with colliding target names (e.g. `MyComponent.tsx` and `my-component.tsx` both resolving to `my-component.tsx`) are reported and skipped, never partially renamed
+- Rewrites every reference to a renamed file: imports and re-exports, dynamic `import()`, `require()` and `require.resolve()`, test mocks (`vi.mock`, `jest.mock`, `vi.importActual`, ...), explicit relative paths such as `new URL('./logo.css', import.meta.url)`, and paths in `index.html`, `package.json`, `tsconfig*.json` and `angular.json`
+- Each reference keeps its style: no extension, an explicit `.tsx`, `.js` for a `.ts` file (TypeScript's NodeNext resolution), or a query such as `?raw`
+- Renames are reported and skipped, never partially applied, when two files would get the same name (`MyComponent.tsx` and `my-component.tsx`) or the same import path (`MyButton.tsx` renamed next to an existing `my-button.ts` would make `./my-button` ambiguous)
+- Renames that only change letter case (`App.tsx` → `app.tsx`) are recorded in git, which does not notice them on macOS and Windows
+- Warns before renaming when the project has uncommitted changes, or is not a git repository, since the renames could not then be reviewed or undone on their own
 - `.css`/`.scss` files are renamed and their referencing `import './old-name.css'` specifiers are rewritten too
 - Imports inside component files (`.astro` frontmatter, `.vue`/`.svelte` `<script>` blocks, `<style>` `@import`s) are rewritten as well, since TypeScript cannot parse those files
 - Angular `templateUrl`/`styleUrl`/`styleUrls` paths are rewritten when their template or stylesheet is renamed

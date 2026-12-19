@@ -3,7 +3,7 @@ import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { recordCaseOnlyRenamesInGit } from '../../src/utils/rename-project.js';
+import { hasUncommittedChanges, recordCaseOnlyRenamesInGit } from '../../src/utils/rename-project.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -88,3 +88,33 @@ describe('recordCaseOnlyRenamesInGit', () => {
     expect(await recordCaseOnlyRenamesInGit(dir, [{ from: 'A.ts', to: 'a.ts' }])).toEqual([]);
   });
 });
+
+describe('hasUncommittedChanges', () => {
+  it('is false for a clean repo, true after a change, null outside git', async () => {
+    const { dir } = await repo();
+    expect(await hasUncommittedChanges(dir)).toBe(false);
+    fs.outputFileSync(path.join(dir, 'new.ts'), '');
+    expect(await hasUncommittedChanges(dir)).toBe(true);
+    const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'volt-fast-nogit-'));
+    dirs.push(plain);
+    // Keep git from finding a repo above the temp folder (TMPDIR inside one).
+    const ceiling = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = path.dirname(plain);
+    try {
+      expect(await hasUncommittedChanges(plain)).toBeNull();
+    } finally {
+      if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = ceiling;
+    }
+  });
+});
+
+describe('hasUncommittedChanges with untracked files hidden', () => {
+  it('still sees an untracked file when status.showUntrackedFiles=no', async () => {
+    const { dir, git } = await repo();
+    await git('config', 'status.showUntrackedFiles', 'no');
+    fs.outputFileSync(path.join(dir, 'src/MyCard.ts'), '');
+    expect(await hasUncommittedChanges(dir)).toBe(true);
+  });
+});
+

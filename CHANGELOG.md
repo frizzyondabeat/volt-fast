@@ -2,9 +2,11 @@
 
 All notable changes to Volt Fast. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 2.0.0-beta.3
 
-### Fixed
+Fixes from a stress test of 2.0.0-beta.2 on fresh starters: after `setup`, the first commit now passes, and a second `setup` run changes nothing.
+
+### Fixed: setup and git hooks
 
 - **Husky hooks failed every commit for npm users.** The pre-commit hook ran `npm lint` and `npm format:fix`, and the pre-push hook `npm build`; npm rejects all three ("Unknown command"). Hooks now run scripts as `npm run <script>` (`yarn <script>`, `pnpm run`, `bun run`).
 - **The pre-commit hook called a `lint` script setup never added**, so it failed in Astro, Nuxt, Vue and other starters without one, on every package manager. It now runs [lint-staged](https://github.com/lint-staged/lint-staged): ESLint `--fix` on the staged source files, and Prettier when "format on commit" is chosen. Fixes are re-staged, and only staged files are touched (the old format step rewrote the whole repo on every commit without staging the result). An existing lint-staged config is kept, and with nothing to run the hook is not written.
@@ -14,6 +16,17 @@ All notable changes to Volt Fast. The format follows [Keep a Changelog](https://
 - **Running setup a second time broke ESLint.** The second run added another `import checkFile` to `eslint.config.mjs` ("Identifier 'checkFile' has already been declared"). Setup now leaves a config that already has the filename rule unchanged, and keeps a convention you set there yourself.
 - **Case-only renames were invisible to git on macOS and Windows.** After setup renamed `App.tsx` to `app.tsx`, git kept tracking `App.tsx`, so the first commit failed lint and Linux CI could not resolve `./app`. Renames that change only letter case are now recorded in git, as `git mv` does.
 - **The pre-push hook ran a `build` script that did not exist.** It is skipped, with a warning, when `package.json` has no `build` script.
+
+### Fixed: fix-filenames (and setup's rename step)
+
+- **NodeNext imports lost their `.js` extension** (`./lib/DateHelper.js` became `./lib/date-helper`), which breaks the build, and alias imports with `.js` were not rewritten. The extension is kept.
+- **Explicit `.tsx` extensions were dropped**, and `?raw`/`?url` query imports, `vi.mock()`/`jest.mock()`, `require.resolve()` and `new URL('./x', import.meta.url)` paths were not rewritten. They are now, each in its original style.
+- **Paths outside source files were not updated:** `<script src="/src/Main.tsx">` in `index.html`, `main` in `package.json`, `include` in `tsconfig.json`. They are now.
+- **A rename could make an import ambiguous:** `MyButton.tsx` → `my-button.tsx` next to an existing `my-button.ts` left `./my-button` pointing at one of them, and the run reported success. Such renames are now reported as conflicts and skipped.
+- Renames no longer load the project into ts-morph: references are rewritten from the source text, which also makes large renames faster.
+
+### Fixed: scan-assets
+
 - **`scan-assets --fix` could delete images that were in use:**
   - images in the root of `public/` loaded through a template string (`` `/${name}.png` ``)
   - URL-encoded references (`/space%20name.png`)
@@ -21,6 +34,9 @@ All notable changes to Volt Fast. The format follows [Keep a Changelog](https://
   Template-string images are now kept as *dynamic — needs manual review*, and encoded references count as *used*. An image referenced in other letter case (`/upper.png` for `UPPER.PNG`) is also kept for review instead of being deleted.
 - **A longer filename hid an unused image:** `old-logo.png` in source counted as a use of `logo.png`. Names now match whole.
 - **`scan-assets` and `doctor` slowed down sharply on large projects.** Each asset was searched for in every file. Now every file is read once into an index of the names it mentions. A project with 10,000 images and 20,000 source files scans in under a second, down from over five. Lockfiles are no longer read.
+
+### Fixed: Prettier, doctor and MCP
+
 - **Setup wrote a second Prettier config that Prettier ignored** when the project configured Prettier through a `"prettier"` key in `package.json`, `.prettierrc.json5`, `.prettierrc.toml` or a `.mts`/`.cts` config. These are now recognized, and `doctor` uses the same list.
 - **The generated Prettier config used `jsxBracketSameLine`,** which Prettier 3 removed. It now uses `bracketSameLine`.
 - **`doctor` reported "No lockfile found" inside monorepo packages.** It now finds the workspace lockfile in a parent folder, up to the repo root.
@@ -30,6 +46,7 @@ All notable changes to Volt Fast. The format follows [Keep a Changelog](https://
 
 - **`setup` stops before installing anything (exit 2) when finishing would leave the project broken:** no `package.json` (it used to create one, and `node_modules`, in whatever folder it ran in), an invalid one, ESLint over a legacy `.eslintrc*`, or Tailwind CSS over Tailwind 3. `setup --check` reports the same cases as errors.
 - `setup` with Husky installs `lint-staged` when the pre-commit hook lints or formats.
+- `fix-filenames` and `setup` warn before renaming when the project has uncommitted changes or is not in git.
 
 ## 2.0.0-beta.2
 

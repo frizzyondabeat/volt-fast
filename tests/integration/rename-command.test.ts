@@ -204,3 +204,96 @@ describe('fix-filenames integration', () => {
     expect(files).not.toContain('packages/foo/ignored-dir/MyComponent.tsx');
   });
 });
+
+describe('fix-filenames reference forms (stress-test regressions)', () => {
+  function setup(files: Record<string, string>): string {
+    const dir = makeTmpDir();
+    for (const [file, content] of Object.entries(files)) fs.outputFileSync(path.join(dir, file), content);
+    return dir;
+  }
+  const read = (dir: string, file: string) => fs.readFileSync(path.join(dir, file), 'utf-8');
+
+  it('keeps the .js extension of NodeNext imports of a .ts file', async () => {
+    const dir = setup({
+      'src/lib/DateHelper.ts': 'export const d = 1;\n',
+      'src/main.ts': "import { d } from './lib/DateHelper.js';\nexport * from './lib/DateHelper.js';\n",
+    });
+    await runFixFilenames(dir, false);
+    expect(read(dir, 'src/main.ts')).toBe("import { d } from './lib/date-helper.js';\nexport * from './lib/date-helper.js';\n");
+  });
+
+  it('keeps an explicit .tsx extension', async () => {
+    const dir = setup({
+      'src/MyCard.tsx': 'export const C = 1;\n',
+      'src/main.ts': "import { C } from './MyCard.tsx';\n",
+    });
+    await runFixFilenames(dir, false);
+    expect(read(dir, 'src/main.ts')).toBe("import { C } from './my-card.tsx';\n");
+  });
+
+  it('rewrites require(), test mocks and query imports', async () => {
+    const dir = setup({
+      'src/ApiClient.ts': 'export const api = 1;\n',
+      'src/ThemeVars.css': ':root{}',
+      'src/api.test.ts': [
+        "vi.mock('./ApiClient');",
+        "const real = await vi.importActual('./ApiClient');",
+        "jest.mock('./ApiClient');",
+        "const c = require('./ApiClient');",
+        "const p = require.resolve('./ApiClient');",
+        "import raw from './ThemeVars.css?inline';",
+        "const url = new URL('./ThemeVars.css', import.meta.url);",
+        '',
+      ].join('\n'),
+    });
+    await runFixFilenames(dir, false);
+    const text = read(dir, 'src/api.test.ts');
+    expect(text).not.toMatch(/ApiClient|ThemeVars/);
+    expect(text).toContain("vi.mock('./api-client')");
+    expect(text).toContain("jest.mock('./api-client')");
+    expect(text).toContain("require.resolve('./api-client')");
+    expect(text).toContain("from './theme-vars.css?inline'");
+    expect(text).toContain("new URL('./theme-vars.css', import.meta.url)");
+  });
+
+  it('rewrites paths in index.html, package.json and tsconfig.json', async () => {
+    const dir = setup({
+      'src/Main.tsx': 'export {};\n',
+      'index.html': '<script type="module" src="/src/Main.tsx"></script>\n',
+      'package.json': JSON.stringify({ name: 'x', main: 'src/Main.tsx' }),
+      'tsconfig.json': JSON.stringify({ include: ['./src/Main.tsx'] }),
+    });
+    await runFixFilenames(dir, false);
+    expect(read(dir, 'index.html')).toContain('src="/src/main.tsx"');
+    expect(JSON.parse(read(dir, 'package.json')).main).toBe('src/main.tsx');
+    expect(JSON.parse(read(dir, 'tsconfig.json')).include).toEqual(['./src/main.tsx']);
+  });
+
+  it('leaves look-alike strings alone', async () => {
+    const dir = setup({
+      'src/Main.tsx': 'export {};\n',
+      'src/notes.ts': "export const s = 'Main.tsx is the entry';\nexport const t = './Main.tsx.bak';\n",
+    });
+    await runFixFilenames(dir, false);
+    expect(read(dir, 'src/notes.ts')).toBe("export const s = 'Main.tsx is the entry';\nexport const t = './Main.tsx.bak';\n");
+  });
+
+  it('rewrites dotted module names, # aliases and root paths with a query (review regressions)', async () => {
+    const dir = setup({
+      'package.json': JSON.stringify({ name: 'x', imports: { '#lib/*': './src/lib/*' } }),
+      'src/lib/MyCard.ts': 'export const c = 1;\n',
+      'src/ApiClient.browser.ts': 'export const a = 1;\n',
+      'src/Main.tsx': "import { c } from '#lib/MyCard';\nimport { a } from './ApiClient.browser';\n",
+      'index.html': '<script type="module" src="/src/Main.tsx?v=1"></script>\n',
+    });
+    const files = await walkSourceFiles(dir);
+    const plan = computeRenamePlan(files, 'KEBAB_CASE');
+    await applyRenamePlan(dir, files, plan.renames, {
+      dryRun: false,
+      aliases: [{ prefix: '#lib/', target: path.join(dir, 'src/lib') }],
+    });
+    expect(read(dir, 'src/main.tsx')).toBe("import { c } from '#lib/my-card';\nimport { a } from './api-client.browser';\n");
+    expect(read(dir, 'index.html')).toContain('src="/src/main.tsx?v=1"');
+  });
+});
+

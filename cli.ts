@@ -63,7 +63,7 @@ import { detectPackageManager, detectProject } from './src/utils/detect-project.
 import { resolveTailwindCssPath } from './src/utils/find-config.js';
 import { assertRunnerSupported, shadcnSupported, usesReact } from './src/frameworks/index.js';
 import { loadImportAliases } from './src/utils/import-aliases.js';
-import { applyRenamePlan } from './src/utils/rename-project.js';
+import { applyRenamePlan, hasUncommittedChanges } from './src/utils/rename-project.js';
 import { calculateTestDependencies, testScripts } from './src/utils/test-deps.js';
 import type { TestFramework, TestRunner } from './src/utils/test-deps.js';
 
@@ -619,6 +619,8 @@ const setupCommand = new Command('setup')
       // --- Resolve target directory ---
       const resolvedDir: string = await resolveProjectDir(projectdir, !yes);
       const targetDir: string = resolvedDir;
+      // Taken before setup writes anything, for the rename step's warning.
+      const uncommittedAtStart = await hasUncommittedChanges(resolvedDir);
 
       // --- Confirm override (skipped in --yes / --dry-run mode) ---
       if (!yes && !dryRun) {
@@ -956,7 +958,7 @@ Continue?`,
       // --- Enforce the chosen filename convention on existing source files ---
       if (filenameConvention) {
         consola.log(`\nChecking existing files against the ${bold(filenameConvention)} convention...`);
-        await runFixFilenames(resolvedDir, filenameConvention, { dryRun, yes });
+        await runFixFilenames(resolvedDir, filenameConvention, { dryRun, yes, uncommitted: uncommittedAtStart });
       }
 
       if (dryRun) {
@@ -1144,6 +1146,9 @@ async function runFixFilenames(
     yes: boolean;
     extensions?: string[];
     confirmMessage?: (renameCount: number) => string;
+    /** Whether the project had uncommitted changes before this command
+     * touched it (null outside a git repo). */
+    uncommitted?: boolean | null;
   }
 ): Promise<void> {
   consola.info(`Scanning ${bold(resolvedDir)} for source files (respecting .gitignore)...`);
@@ -1190,6 +1195,14 @@ async function runFixFilenames(
   if (options.dryRun) {
     consola.success('[dry-run] No files were changed.');
     return;
+  }
+
+  if (plan.renames.length > 0 && options.uncommitted !== undefined) {
+    if (options.uncommitted === null) {
+      consola.warn('This folder is not a git repository, so these renames cannot be reviewed or undone with git.');
+    } else if (options.uncommitted) {
+      consola.warn('The project has uncommitted changes: the renames will be mixed in with them. Commit first to review or undo the renames on their own.');
+    }
   }
 
   if (!options.yes && options.confirmMessage) {
@@ -1292,6 +1305,7 @@ const fixFilenamesCommand = new Command('fix-filenames')
           yes,
           extensions,
           confirmMessage: (renameCount) => `Apply ${renameCount} rename(s) and update imports?`,
+          uncommitted: await hasUncommittedChanges(resolvedDir),
         });
         return ExitCode.OK;
       })

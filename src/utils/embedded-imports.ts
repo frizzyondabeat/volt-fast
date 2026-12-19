@@ -12,11 +12,26 @@ export const COMPONENT_FILE = /\.(astro|vue|svelte)$/i;
 const OMITTABLE_EXT = /\.(tsx?|jsx?|mts|cts|mjs|cjs)$/i;
 
 /** Specifiers in import positions: `from '…'` (import/export), `import '…'`
- * (side effect), `import('…')` (dynamic), `require('…')`, and CSS
- * `@import '…'` / `@import url('…')`. Group 1 is everything before the
- * quote, group 2 the quote, group 3 the specifier. */
+ * (side effect), `import('…')` (dynamic), `require('…')`,
+ * `require.resolve('…')`, test-runner module mocks (`vi.mock('…')`,
+ * `jest.requireActual('…')`), and CSS `@import '…'` / `@import url('…')`.
+ * Group 1 is everything before the quote, group 2 the quote, group 3 the
+ * specifier. */
 const SPECIFIER =
-  /(\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+|@import\s+(?:url\(\s*)?)(['"])([^'"\n]+)\2/g;
+  /(\bfrom\s*|\bimport\s*\(\s*|\brequire(?:\.resolve)?\s*\(\s*|\b(?:vi|jest)\.\w+\s*\(\s*|\bimport\s+|@import\s+(?:url\(\s*)?)(['"])([^'"\n]+)\2/g;
+
+/** Any other quoted relative path that spells out an extension
+ * (`new URL('./Logo.svg', import.meta.url)`, a bundler `input`). Matched
+ * only when it names a renamed file exactly, so it cannot misfire. */
+const QUOTED_PATH = /()(['"`])(\.{1,2}\/[^'"`\n$]+\.\w+(?:[?#][^'"`\n]*)?)\2/g;
+
+/** Under TypeScript's NodeNext resolution, `./util.js` imports `util.ts`. */
+const TS_FOR_JS: Record<string, string[]> = {
+  '.js': ['.ts', '.tsx'],
+  '.jsx': ['.tsx'],
+  '.mjs': ['.mts'],
+  '.cjs': ['.cts'],
+};
 
 /** An import alias: specifiers starting with `prefix` (which ends in `/`,
  * e.g. `@/`, `$lib/`, `~/`) resolve under the absolute directory `target`. */
@@ -54,7 +69,13 @@ function rewriteMatches(
   const sortedAliases = [...aliases].sort((a, b) => b.prefix.length - a.prefix.length);
   let changed = false;
   const matched = new Set<string>();
-  const next = text.replace(pattern, (match, prefix: string, quote: string, specifier: string) => {
+  const next = text.replace(pattern, (match, prefix: string, quote: string, fullSpecifier: string) => {
+    // `./Icon.svg?raw`, `./Page.vue#x`: resolve the path, keep the suffix.
+    // From the second character: `#lib/…` is a package.json import alias.
+    const queryAt = fullSpecifier.slice(1).search(/[?#]/);
+    const suffixAt = queryAt === -1 ? -1 : queryAt + 1;
+    const specifier = suffixAt === -1 ? fullSpecifier : fullSpecifier.slice(0, suffixAt);
+    const suffix = suffixAt === -1 ? '' : fullSpecifier.slice(suffixAt);
     let resolved: string;
     let alias: ImportAlias | undefined;
     const bare = bareIsRelative && !/^(\.{1,2}\/|\/|[a-z]+:)/i.test(specifier);
@@ -67,24 +88,42 @@ function rewriteMatches(
       resolved = path.resolve(alias.target, specifier.slice(alias.prefix.length));
     }
     let source: string | undefined = renames.has(resolved) ? resolved : undefined;
-    if (!source && !hasExtension(specifier)) {
+    // `./ApiClient.browser` names `ApiClient.browser.ts`: a dot in the
+    // module name is not an extension.
+    let omitted = !hasExtension(specifier);
+    if (!source) {
       for (const from of renames.keys()) {
         if (OMITTABLE_EXT.test(from) && from.replace(OMITTABLE_EXT, '') === resolved) {
           source = from;
+          omitted = true;
+          break;
+        }
+      }
+    }
+    // `./util.js` written for `util.ts`: keep `.js` in the rewritten one.
+    let jsExtension: string | undefined;
+    if (!source) {
+      const ext = path.extname(resolved).toLowerCase();
+      for (const tsExt of TS_FOR_JS[ext] ?? []) {
+        const candidate = resolved.slice(0, -ext.length) + tsExt;
+        if (renames.has(candidate)) {
+          source = candidate;
+          jsExtension = path.extname(resolved);
           break;
         }
       }
     }
     if (!source) return match;
-    const target = renames.get(source)!;
+    let target = renames.get(source)!;
+    if (jsExtension) target = target.slice(0, -path.extname(target).length) + jsExtension;
     matched.add(source);
     let rewritten = alias
       ? `${alias.prefix}${path.relative(alias.target, target).split(path.sep).join('/')}`
       : relativeSpecifier(fileDir, target);
     if (bare) rewritten = rewritten.replace(/^\.\//, '');
-    if (!hasExtension(specifier)) rewritten = rewritten.replace(OMITTABLE_EXT, '');
+    if (omitted) rewritten = rewritten.replace(OMITTABLE_EXT, '');
     changed = true;
-    return `${prefix}${quote}${rewritten}${quote}`;
+    return `${prefix}${quote}${rewritten}${suffix}${quote}`;
   });
   return { text: next, changed, matched: [...matched] };
 }
@@ -101,7 +140,14 @@ export function rewriteRelativeSpecifiers(
   renames: ReadonlyMap<string, string>,
   options: RewriteOptions = {}
 ): RewriteResult {
-  return rewriteMatches(text, SPECIFIER, fileDir, renames, options);
+  const imports = rewriteMatches(text, SPECIFIER, fileDir, renames, options);
+  if (options.relative === false) return imports;
+  const paths = rewriteMatches(imports.text, QUOTED_PATH, fileDir, renames, { ...options, aliases: [] });
+  return {
+    text: paths.text,
+    changed: imports.changed || paths.changed,
+    matched: [...new Set([...imports.matched, ...paths.matched])],
+  };
 }
 
 /** Angular component metadata: `templateUrl: '…'`, `styleUrl: '…'`. */

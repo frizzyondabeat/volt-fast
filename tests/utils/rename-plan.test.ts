@@ -109,3 +109,30 @@ describe('computeRenamePlan', () => {
     );
   });
 });
+
+describe('computeRenamePlan import-path collisions', () => {
+  it('refuses a rename that would share an import path with another file', () => {
+    const plan = computeRenamePlan(['src/MyButton.tsx', 'src/my-button.ts'], 'KEBAB_CASE');
+    expect(plan.renames).toEqual([]);
+    expect(plan.conflicts).toEqual([{ targetPath: 'src/my-button', sources: ['src/MyButton.tsx', 'src/my-button.ts'] }]);
+  });
+
+  it('leaves pairs the project already had alone', () => {
+    const plan = computeRenamePlan(['src/card.ts', 'src/card.tsx'], 'KEBAB_CASE');
+    expect(plan.conflicts).toEqual([]);
+  });
+
+  it('does not treat a stylesheet and a script with one name as a clash', () => {
+    const plan = computeRenamePlan(['src/MyCard.tsx', 'src/my-card.css'], 'KEBAB_CASE');
+    expect(plan.renames).toEqual([{ from: 'src/MyCard.tsx', to: 'src/my-card.tsx' }]);
+  });
+});
+
+describe('computeRenamePlan files held back by a conflict', () => {
+  it('checks other renames against the paths conflicting files keep', () => {
+    const plan = computeRenamePlan(['src/MyCard.ts', 'src/my-card.ts', 'src/my_card.tsx'], 'KEBAB_CASE');
+    expect(plan.renames).toEqual([]);
+    expect([...new Set(plan.conflicts.flatMap((c) => c.sources))].sort()).toEqual(['src/MyCard.ts', 'src/my-card.ts', 'src/my_card.tsx']);
+  });
+});
+
