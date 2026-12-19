@@ -25,15 +25,17 @@ export function calculateDependencies(
       hasPrettier,
       hasReact: detectedTools.includes('react'),
     });
+    // ESLint 9 by default: eslint-plugin-react's latest release (7.37.5)
+    // declares a peerDependency ceiling of eslint@^9.7 and crashes at
+    // lint-time on eslint@10 (removed `context.getFilename()`). A framework
+    // whose own plugin requires ESLint 10 (Astro) asks for it, and leaves
+    // eslint-plugin-react out.
+    const eslintMajor = contribution.eslintMajor ?? 9;
     deps.push(
-      // Pinned below eslint@10: eslint-plugin-react's latest release
-      // (7.37.5) declares a peerDependency ceiling of eslint@^9.7 and
-      // crashes at lint-time on eslint@10 (removed `context.getFilename()`).
-      // Bump this once eslint-plugin-react ships v10 support.
-      'eslint@^9',
+      `eslint@^${eslintMajor}`,
       // Same major as eslint: @eslint/js@10 requires eslint@^10, and npm
       // refuses the install (ERESOLVE) when the two disagree.
-      '@eslint/js@^9',
+      `@eslint/js@^${eslintMajor}`,
       ...contribution.packages,
       'eslint-plugin-check-file'
     );

@@ -14,14 +14,7 @@
 import fs from 'fs-extra';
 import path from 'path';
 import consola from 'consola';
-import {
-  cypressE2eFiles,
-  firstExisting,
-  injectNestedVitePlugin,
-  noEslint,
-  reactEslint,
-  stem,
-} from './shared.js';
+import { cypressE2eFiles, firstExisting, injectNestedVitePlugin, noEslint, stem, reactHooksEslint } from './shared.js';
 import type { FileEntry, FrameworkAdapter } from './types.js';
 
 const ASTRO_CONFIGS = [
@@ -106,9 +99,13 @@ export const astro: FrameworkAdapter = {
     patchConfig: patchAstroConfigForTailwind,
   },
   eslint: ({ hasTs, hasReact }) => {
-    // React islands (@astrojs/react) also get the React rules.
-    const react = hasReact ? reactEslint() : noEslint();
+    // Every eslint-plugin-astro release since 2.x requires ESLint 10, while
+    // eslint-plugin-react stops at ESLint 9 (and crashes on 10). React
+    // islands (@astrojs/react) therefore get the Hooks rules only, which
+    // support ESLint 10.
+    const react = hasReact ? reactHooksEslint() : noEslint();
     return {
+      eslintMajor: 10,
       packages: [
         'eslint-plugin-astro',
         // The Astro parser loads @typescript-eslint/parser by name for the

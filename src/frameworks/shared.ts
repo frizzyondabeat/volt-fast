@@ -301,6 +301,16 @@ export default defineConfig(async (env) =>
 }
 
 /** React rules shared by every React framework. */
+/** The React Hooks rules alone, for projects on ESLint 10, which
+ * eslint-plugin-react does not support. */
+export function reactHooksEslint(): EslintContribution {
+  return {
+    packages: ['eslint-plugin-react-hooks@^7.1'],
+    imports: ["import reactHooksPlugin from 'eslint-plugin-react-hooks';"],
+    entries: ["reactHooksPlugin.configs.flat['recommended-latest']"],
+  };
+}
+
 export function reactEslint(): EslintContribution {
   return {
     packages: [

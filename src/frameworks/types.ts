@@ -33,6 +33,9 @@ export type EslintContribution = {
   imports: string[];
   /** Config array entries (expressions), in order. */
   entries: string[];
+  /** ESLint major to install with these plugins, when it is not the default
+   * 9 (a plugin that requires ESLint 10, say). */
+  eslintMajor?: 9 | 10;
 };
 
 export type TailwindIntegration = {

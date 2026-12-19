@@ -2,6 +2,12 @@
 
 All notable changes to Volt Fast. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2.0.0-beta.4
+
+### Fixed
+
+- **`setup` failed on Astro projects that use npm.** Every `eslint-plugin-astro` release requires ESLint 10, but setup installed ESLint 9, and npm refused the install (`ERESOLVE`) before anything was set up. pnpm only warned, so the problem went unnoticed. Astro projects now get ESLint 10 and `@eslint/js` 10. React islands keep the React Hooks rules but not `eslint-plugin-react`, which does not support ESLint 10 yet. Other frameworks are unchanged.
+
 ## 2.0.0-beta.3
 
 Fixes from a stress test of 2.0.0-beta.2 on fresh starters: after `setup`, the first commit now passes, and a second `setup` run changes nothing.

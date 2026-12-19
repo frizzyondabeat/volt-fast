@@ -10,7 +10,7 @@ Volt Fast detects the framework a project uses and adapts every command to it: w
 | React Router | `react-router.config.*`, `@react-router/dev`, or `@remix-run/dev` (Remix v2) | `@tailwindcss/vite` plugin in `vite.config` | React, React Hooks; `no-empty-pattern` off in route modules (`meta({}: Route.MetaArgs)`) | Vitest (standalone config without the React Router plugin, `@testing-library/react`), Cypress E2E | ✅ (`@/*` points at `app/`) |
 | Vite (React) | `vite.config.*` or the `vite` dependency, with `react` | `@tailwindcss/vite` plugin in `vite.config` | React, React Hooks | Vitest, Jest, Cypress component testing | ✅ |
 | Angular | `angular.json` or the `@angular/core` dependency | `@tailwindcss/postcss` in `.postcssrc.json` (`src/styles.css` is already in `angular.json`) | `angular-eslint` (`tsRecommended` for `.ts`, `templateRecommended` + `templateAccessibility` for `.html`, inline templates processed) | Vitest through `ng test` (the `@angular/build:unit-test` builder; Karma projects are switched to it), Cypress E2E | ❌ (Spartan UI is a community project) |
-| Astro | `astro.config.*` or the `astro` dependency | `@tailwindcss/vite` under `vite.plugins` in `astro.config` | `eslint-plugin-astro` (+ React rules for React islands) | Vitest (`getViteConfig`), Cypress E2E | ✅ (React islands) |
+| Astro | `astro.config.*` or the `astro` dependency | `@tailwindcss/vite` under `vite.plugins` in `astro.config` | `eslint-plugin-astro` on ESLint 10 (+ React Hooks rules for React islands) | Vitest (`getViteConfig`), Cypress E2E | ✅ (React islands) |
 | Nuxt | `nuxt.config.*` or the `nuxt` dependency | `@tailwindcss/vite` under `vite.plugins` and the CSS entry in `css`, both in `nuxt.config` | `eslint-plugin-vue` (`flat/essential`), `no-undef` off for auto-imports, single-word page/layout names allowed | Vitest (`@nuxt/test-utils`, `environment: 'nuxt'`), Cypress E2E | ❌ (shadcn-vue is a community port) |
 | Vue | the `vue` dependency (Vite) | `@tailwindcss/vite` plugin in `vite.config` | `eslint-plugin-vue` (`flat/essential`, as `create-vue` uses), TypeScript parser for `<script lang="ts">` | Vitest (`@vue/test-utils`, jsdom), Cypress component testing | ❌ (shadcn-vue is a community port) |
 | SvelteKit | the `@sveltejs/kit` dependency | `@tailwindcss/vite` plugin in `vite.config` | `eslint-plugin-svelte` (`recommended`), TypeScript parser for `<script lang="ts">` | Vitest (`@testing-library/svelte`, jsdom), Cypress E2E | ❌ (shadcn-svelte is a community port) |
@@ -75,7 +75,7 @@ Special files only count where the framework looks for them. For Next.js, App Ro
 ### Known limitations
 
 - **pnpm 11+ build approvals.** pnpm refuses to install when a dependency's build script has not been approved (`ERR_PNPM_IGNORED_BUILDS`, common in fresh Nuxt projects for `esbuild`). Volt Fast's installs fail the same way until you run `pnpm approve-builds` or list the packages under `allowBuilds` in `pnpm-workspace.yaml`.
-- **Tailwind 3 and legacy ESLint configs.** `setup` configures Tailwind 4 and ESLint 9 flat config. It refuses to run over Tailwind 3 (upgrade first with `npx @tailwindcss/upgrade`) or over a legacy `.eslintrc*` with no flat config (migrate first with `npx @eslint/migrate-config .eslintrc.json`), because finishing would break the build or your current lint.
+- **Tailwind 3 and legacy ESLint configs.** `setup` configures Tailwind 4 and ESLint flat config (ESLint 9; ESLint 10 for Astro, whose plugin requires it). It refuses to run over Tailwind 3 (upgrade first with `npx @tailwindcss/upgrade`) or over a legacy `.eslintrc*` with no flat config (migrate first with `npx @eslint/migrate-config .eslintrc.json`), because finishing would break the build or your current lint.
 - **TypeScript 7.** typescript-eslint does not support TypeScript 7 yet (its peer range is `<6.1`). `setup --tools eslint` refuses to run on a TypeScript 7 project instead of failing halfway through the install, and `doctor` reports it as `ESLINT_TS_UNSUPPORTED`. Keep your current linter (recent `create-vite` templates use oxlint) or pin `typescript` to `~6`.
 
 ## How it works
@@ -108,3 +108,7 @@ Detection reads the project root once: one directory listing and one `package.js
 4. Add tests in `tests/frameworks/`. The contract tests in `registry.test.ts` run against every registered adapter automatically. Add detection, special-file, and generated-config tests of your own.
 5. Smoke-test on a project created with the framework's official scaffolder: `volt-fast setup . --yes`, then the project's own lint, test, and build must pass.
 6. Add the framework to the table above and to the README.
+
+### Astro and ESLint 10
+
+Every `eslint-plugin-astro` release requires ESLint 10, so Astro projects get ESLint 10 and `@eslint/js` 10. `eslint-plugin-react` does not support ESLint 10 yet (it crashes on it), so React islands get the React Hooks rules (`eslint-plugin-react-hooks`) without `eslint-plugin-react`'s JSX rules. Every other framework stays on ESLint 9.
