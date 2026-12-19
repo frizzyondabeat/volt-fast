@@ -1,4 +1,5 @@
 import fs from 'fs-extra';
+import { PRETTIER_CONFIG_FILES } from '../generators/prettier.js';
 import path from 'path';
 import stripJsonComments from 'strip-json-comments';
 import type { FilenameConvention } from '../generators/types.js';
@@ -90,10 +91,31 @@ const LOCKFILES: Record<string, string> = {
   'bun.lock': 'bun',
 };
 
+/** The nearest lockfile in a folder above `dir`, stopping at the repo root
+ * (a folder with `.git`) or the filesystem root. */
+async function findAncestorLockfile(dir: string): Promise<string | null> {
+  if (await fs.pathExists(path.join(dir, '.git'))) return null;
+  let current = path.dirname(dir);
+  let previous = dir;
+  while (current !== previous) {
+    for (const name of Object.keys(LOCKFILES)) {
+      const candidate = path.join(current, name);
+      if (await fs.pathExists(candidate)) return candidate;
+    }
+    if (await fs.pathExists(path.join(current, '.git'))) return null;
+    previous = current;
+    current = path.dirname(current);
+  }
+  return null;
+}
+
 export const checkPackageManager: Check = async (ctx) => {
   const findings: Finding[] = [];
-  const lockfiles = presentFiles(ctx, Object.keys(LOCKFILES));
-  const managers = [...new Set(lockfiles.map((file) => LOCKFILES[file]))];
+  const localLockfiles = presentFiles(ctx, Object.keys(LOCKFILES));
+  // A workspace package has its lockfile at the workspace root.
+  const ancestor = localLockfiles.length === 0 ? await findAncestorLockfile(ctx.dir) : null;
+  const lockfiles = ancestor ? [path.relative(ctx.dir, ancestor)] : localLockfiles;
+  const managers = [...new Set(lockfiles.map((file) => LOCKFILES[path.basename(file)]))];
   const declared =
     typeof ctx.pkg?.packageManager === 'string' ? ctx.pkg.packageManager.split('@')[0] : null;
 
@@ -120,7 +142,8 @@ export const checkPackageManager: Check = async (ctx) => {
       message: 'No lockfile found; installs are not reproducible.',
     });
   } else if (managers.length === 1 && (!declared || declared === managers[0])) {
-    findings.push({ code: 'PM_DETECTED', severity: 'pass', message: `Package manager: ${managers[0]}` });
+    const where = ancestor ? ` (workspace lockfile ${lockfiles[0]})` : '';
+    findings.push({ code: 'PM_DETECTED', severity: 'pass', message: `Package manager: ${managers[0]}${where}` });
   }
   return { findings, details: { packageManager: declared ?? managers[0] ?? null } };
 };
@@ -237,15 +260,11 @@ export const checkEslint: Check = async (ctx) => {
   return { findings };
 };
 
-const PRETTIER_CONFIGS = [
-  '.prettierrc', '.prettierrc.json', '.prettierrc.yml', '.prettierrc.yaml', '.prettierrc.json5',
-  '.prettierrc.js', '.prettierrc.cjs', '.prettierrc.mjs', '.prettierrc.ts', '.prettierrc.toml',
-  'prettier.config.js', 'prettier.config.cjs', 'prettier.config.mjs', 'prettier.config.ts',
-];
+const PRETTIER_CONFIGS = PRETTIER_CONFIG_FILES;
 
 export const checkPrettier: Check = async (ctx) => {
   const configs = presentFiles(ctx, PRETTIER_CONFIGS);
-  if (ctx.pkg && 'prettier' in ctx.pkg) configs.push('package.json#prettier');
+  if (ctx.pkg?.prettier) configs.push('package.json#prettier');
   const hasDep = has(ctx, 'prettier');
   const findings: Finding[] = [];
 

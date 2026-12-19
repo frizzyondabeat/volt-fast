@@ -21,6 +21,10 @@ All notable changes to Volt Fast. The format follows [Keep a Changelog](https://
   Template-string images are now kept as *dynamic — needs manual review*, and encoded references count as *used*. An image referenced in other letter case (`/upper.png` for `UPPER.PNG`) is also kept for review instead of being deleted.
 - **A longer filename hid an unused image:** `old-logo.png` in source counted as a use of `logo.png`. Names now match whole.
 - **`scan-assets` and `doctor` slowed down sharply on large projects.** Each asset was searched for in every file. Now every file is read once into an index of the names it mentions. A project with 10,000 images and 20,000 source files scans in under a second, down from over five. Lockfiles are no longer read.
+- **Setup wrote a second Prettier config that Prettier ignored** when the project configured Prettier through a `"prettier"` key in `package.json`, `.prettierrc.json5`, `.prettierrc.toml` or a `.mts`/`.cts` config. These are now recognized, and `doctor` uses the same list.
+- **The generated Prettier config used `jsxBracketSameLine`,** which Prettier 3 removed. It now uses `bracketSameLine`.
+- **`doctor` reported "No lockfile found" inside monorepo packages.** It now finds the workspace lockfile in a parent folder, up to the repo root.
+- **The MCP server accepted any folder path.** A folder that did not exist was reported as an empty "generic" project, and a relative path was resolved against the server's own folder instead of the caller's. `projectDir` must now be an absolute path to an existing folder.
 
 ### Changed
 
