@@ -29,10 +29,12 @@ export const PRETTIER_CONFIG_FILES = [
   'prettier.config.cts',
 ];
 
+/** Whether package.json sets `key` to a value Prettier would use: it
+ * ignores a null or empty one. */
 async function packageJsonHasKey(projectDir: string, key: string): Promise<boolean> {
   try {
     const pkg = await fs.readJSON(path.join(projectDir, 'package.json'));
-    return pkg !== null && typeof pkg === 'object' && key in pkg;
+    return pkg !== null && typeof pkg === 'object' && Boolean(pkg[key]);
   } catch {
     return false;
   }

@@ -33,6 +33,11 @@ describe('generatePrettierConfig', () => {
     }
   );
 
+  it('ignores a null "prettier" key, as Prettier does', async () => {
+    const files = await generate(project({ 'package.json': JSON.stringify({ prettier: null }) }));
+    expect(files.map(([name]) => name)).toEqual(['prettier.config.mjs']);
+  });
+
   it('keeps a "prettier" key in package.json', async () => {
     expect(await generate(project({ 'package.json': JSON.stringify({ prettier: { semi: false } }) }))).toEqual([]);
   });

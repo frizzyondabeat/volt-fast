@@ -111,8 +111,11 @@ async function findAncestorLockfile(dir: string): Promise<string | null> {
 
 export const checkPackageManager: Check = async (ctx) => {
   const findings: Finding[] = [];
-  const lockfiles = presentFiles(ctx, Object.keys(LOCKFILES));
-  const managers = [...new Set(lockfiles.map((file) => LOCKFILES[file]))];
+  const localLockfiles = presentFiles(ctx, Object.keys(LOCKFILES));
+  // A workspace package has its lockfile at the workspace root.
+  const ancestor = localLockfiles.length === 0 ? await findAncestorLockfile(ctx.dir) : null;
+  const lockfiles = ancestor ? [path.relative(ctx.dir, ancestor)] : localLockfiles;
+  const managers = [...new Set(lockfiles.map((file) => LOCKFILES[path.basename(file)]))];
   const declared =
     typeof ctx.pkg?.packageManager === 'string' ? ctx.pkg.packageManager.split('@')[0] : null;
 
@@ -132,22 +135,15 @@ export const checkPackageManager: Check = async (ctx) => {
       file: 'package.json',
     });
   }
-  // A workspace package has its lockfile at the workspace root.
-  const ancestor = lockfiles.length === 0 ? await findAncestorLockfile(ctx.dir) : null;
-  if (ancestor) {
-    findings.push({
-      code: 'PM_DETECTED',
-      severity: 'pass',
-      message: `Package manager: ${LOCKFILES[path.basename(ancestor)]} (workspace lockfile ${path.relative(ctx.dir, ancestor)})`,
-    });
-  } else if (lockfiles.length === 0) {
+  if (lockfiles.length === 0) {
     findings.push({
       code: 'PM_NO_LOCKFILE',
       severity: 'info',
       message: 'No lockfile found; installs are not reproducible.',
     });
   } else if (managers.length === 1 && (!declared || declared === managers[0])) {
-    findings.push({ code: 'PM_DETECTED', severity: 'pass', message: `Package manager: ${managers[0]}` });
+    const where = ancestor ? ` (workspace lockfile ${lockfiles[0]})` : '';
+    findings.push({ code: 'PM_DETECTED', severity: 'pass', message: `Package manager: ${managers[0]}${where}` });
   }
   return { findings, details: { packageManager: declared ?? managers[0] ?? null } };
 };
@@ -268,7 +264,7 @@ const PRETTIER_CONFIGS = PRETTIER_CONFIG_FILES;
 
 export const checkPrettier: Check = async (ctx) => {
   const configs = presentFiles(ctx, PRETTIER_CONFIGS);
-  if (ctx.pkg && 'prettier' in ctx.pkg) configs.push('package.json#prettier');
+  if (ctx.pkg?.prettier) configs.push('package.json#prettier');
   const hasDep = has(ctx, 'prettier');
   const findings: Finding[] = [];
 

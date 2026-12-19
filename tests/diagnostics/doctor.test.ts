@@ -246,6 +246,16 @@ describe('package manager in a workspace package', () => {
     expect(report.passed.find((p) => p.code === 'PM_DETECTED')?.message).toMatch(/pnpm/);
   });
 
+  it('checks the declared manager against the workspace lockfile, and reports it in the summary', async () => {
+    const root = project({ 'pnpm-lock.yaml': '', 'apps/web/package.json': { name: 'web' }, 'apps/api/package.json': { name: 'api', packageManager: 'yarn@4.0.0' } });
+    fs.mkdirSync(path.join(root, '.git'));
+    const web = await runDoctor(path.join(root, 'apps/web'));
+    expect(JSON.stringify(web.summary)).toContain('"packageManager":"pnpm"');
+    const api = await runDoctor(path.join(root, 'apps/api'));
+    expect(codes(api)).toContain('PM_MISMATCH');
+    expect(passCodes(api)).not.toContain('PM_DETECTED');
+  });
+
   it('stops at the repo root', async () => {
     const root = project({ 'package.json': { name: 'r' } });
     fs.mkdirSync(path.join(root, '.git'));
