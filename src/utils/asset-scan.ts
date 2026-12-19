@@ -104,22 +104,31 @@ export function computeAssetScanPlan(
 /** Lockfiles are huge and never reference assets. */
 const SKIPPED_SOURCE_FILES = /(^|\/)(package-lock|npm-shrinkwrap|composer)\.json$/;
 
-/** A filename character: a referenced name runs until anything else (`/`,
- * a quote, `?`, `)`, whitespace), so `old-logo.png` is not `logo.png`. */
-const NAME_CHAR = '[\\w@%+~.-]';
+/** A run of filename characters: letters and digits in any script, and
+ * `_ @ % + ~ . -` and spaces. A reference is the end of such a run, so
+ * `old-logo.png` is not `logo.png` and `hero.png.webp` is not `hero.png`. */
+const NAME_RUN = /[\p{L}\p{N}\p{M}_@%+~. -]+/gu;
+
+/** How many space-separated words back a name may start: `space name.png`
+ * and `the logo.png` must both index, without quadratic work on prose. */
+const MAX_WORDS_PER_NAME = 6;
 
 /** A path built at runtime that may name any asset under `prefix` (URL
  * path, no leading slash) ending in `extension` (null: any). */
 type DynamicPattern = { prefix: string; extension: string | null };
 
-/** Pure: the filenames `content` mentions with an asset extension, decoded
- * (`space%20name.png` is `space name.png`). */
+/** Pure: the filenames `content` mentions with an asset extension. In
+ * each run of filename characters, every space-separated word ending in an
+ * asset extension adds itself and the phrases of up to six words ending
+ * with it: a name with spaces is ambiguous in prose, so all candidates
+ * count. Names are also added
+ * decoded (`space%20name.png` is `space name.png`). Leading dots are kept
+ * (`/.logo.png`); `./` and `../` end at the slash, so they never reach a
+ * name. */
 export function referencedNames(content: string, assetExtensions: readonly string[]): Set<string> {
-  const exts = assetExtensions.map((ext) => ext.replace(/^\./, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const pattern = new RegExp(`(?<!${NAME_CHAR})(${NAME_CHAR}*?\\.(?:${exts.join('|')}))(?!\\w)`, 'gi');
+  const exts = new Set(assetExtensions.map((ext) => ext.replace(/^\./, '').toLowerCase()));
   const names = new Set<string>();
-  for (const match of content.matchAll(pattern)) {
-    const name = match[1].replace(/^\.+/, '');
+  const add = (name: string) => {
     names.add(name);
     if (name.includes('%')) {
       try {
@@ -128,20 +137,36 @@ export function referencedNames(content: string, assetExtensions: readonly strin
         // Not valid percent-encoding: keep the name as written.
       }
     }
+  };
+  for (const [run] of content.matchAll(NAME_RUN)) {
+    if (!run.includes('.')) continue;
+    const words = run.split(' ');
+    for (let end = 0; end < words.length; end++) {
+      // A sentence may end right after a name: `see logo.png.`
+      const last = words[end].replace(/\.+$/, '');
+      const dot = last.lastIndexOf('.');
+      if (dot === -1 || !exts.has(last.slice(dot + 1).toLowerCase())) continue;
+      for (let start = Math.max(0, end - MAX_WORDS_PER_NAME + 1); start <= end; start++) {
+        const name = [...words.slice(start, end), last].join(' ').trim();
+        if (name && !/^\.\.?$/.test(name)) add(name);
+      }
+    }
   }
   return names;
 }
 
 /** Pure: paths `content` builds at runtime that could name assets:
  * template strings (`/icons/${name}.svg`, `/${file}`) and concatenations
- * (`'/icons/' + name`). Only the static start of the path is known. */
+ * (`'/icons/' + name`, `'/icons/logo-' + n + '.png'`). Only the static
+ * start of the path is known. */
 export function dynamicPatterns(content: string, assetExtensions: readonly string[]): DynamicPattern[] {
   const extSet = new Set(assetExtensions.map((ext) => ext.replace(/^\./, '').toLowerCase()));
   const patterns: DynamicPattern[] = [];
   const add = (rawPrefix: string, rawSuffix: string) => {
     const ext = /\.(\w+)(?:[?#].*)?$/.exec(rawSuffix)?.[1]?.toLowerCase() ?? null;
     if (ext !== null && !extSet.has(ext)) return;
-    // Only path-like starts: `/`, `./`, `icons/`, not prose.
+    // Only path-like starts: `/`, `./`, `icons/`, `logo-` before an
+    // asset extension; not prose.
     if (!/^[\w./@-]*$/.test(rawPrefix) || (!rawPrefix.includes('/') && ext === null)) return;
     patterns.push({ prefix: rawPrefix.replace(/^(\.{0,2}\/)+/, ''), extension: ext });
   };
@@ -150,7 +175,12 @@ export function dynamicPatterns(content: string, assetExtensions: readonly strin
     if (first === -1) continue;
     add(body.slice(0, first), body.slice(body.lastIndexOf('}') + 1));
   }
-  for (const [, , prefix] of content.matchAll(/(['"])([\w./@-]*\/)\1\s*\+/g)) add(prefix, '');
+  // `'<prefix>' + …`, with the last quoted piece of the same expression as
+  // the suffix when there is one: `'/icons/logo-' + n + '.png'`.
+  for (const [, , prefix, rest] of content.matchAll(/(['"])([\w./@-]*)\1\s*\+([^;\n]*)/g)) {
+    const suffix = [...rest.matchAll(/\+\s*(['"])([^'"\n]*)\1/g)].at(-1)?.[2] ?? '';
+    add(prefix, suffix);
+  }
   return patterns;
 }
 

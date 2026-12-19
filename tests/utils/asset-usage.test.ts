@@ -43,12 +43,45 @@ describe('referencedNames', () => {
   });
 });
 
+describe('referencedNames (review regressions)', () => {
+  it('keeps Unicode letters and spaces in names', () => {
+    expect(referencedNames('<img src="/café.png"> <img src="/space name.png">', ['png'])).toEqual(
+      new Set(['café.png', 'space name.png', 'name.png'])
+    );
+  });
+
+  it('indexes a name inside prose, and the run around it', () => {
+    expect(referencedNames('see the logo.png file.', ['png'])).toContain('logo.png');
+  });
+
+  it('matches the whole filename, not an extension in the middle', () => {
+    expect([...referencedNames('<img src="/hero.png.webp"> "cafe.png-extra.svg"', ['png', 'webp', 'svg'])]).toEqual([
+      'hero.png.webp',
+      'cafe.png-extra.svg',
+    ]);
+  });
+
+  it('keeps leading dots that belong to the name, and drops ./ and ../', () => {
+    expect([...referencedNames('<img src="/.logo.png"> import a from "../a.png"; import b from "./b.png"', ['png'])]).toEqual([
+      '.logo.png',
+      'a.png',
+      'b.png',
+    ]);
+  });
+});
+
 describe('dynamicPatterns', () => {
   it('reads the static start of template strings and concatenations', () => {
     expect(dynamicPatterns('const a = `/${name}.png`; const b = `/icons/${i}.svg`; const c = "/flags/" + code;', ['png', 'svg'])).toEqual([
       { prefix: '', extension: 'png' },
       { prefix: 'icons/', extension: 'svg' },
       { prefix: 'flags/', extension: null },
+    ]);
+  });
+
+  it('records a concatenation that starts a filename, with its extension', () => {
+    expect(dynamicPatterns("const src = '/icons/logo-' + n + '.png';", ['png'])).toEqual([
+      { prefix: 'icons/logo-', extension: 'png' },
     ]);
   });
 
@@ -83,6 +116,20 @@ describe('gatherAssetUsage (stress-test regressions)', () => {
   it('no longer lets a longer name hide an unused image', async () => {
     const plan = await scan({ 'public/logo.png': 'x', 'public/old-logo.png': 'x', 'src/a.ts': "export const l = '/old-logo.png';" });
     expect(plan.unused).toEqual(['public/logo.png']);
+  });
+
+  it('keeps every asset a reviewer flagged as wrongly unused', async () => {
+    const plan = await scan({
+      'public/café.png': 'x',
+      'public/space name.png': 'x',
+      'public/hero.png.webp': 'x',
+      'public/.logo.png': 'x',
+      'public/icons/logo-1.png': 'x',
+      'index.html': '<img src="/café.png"><img src="/space name.png"><img src="/hero.png.webp"><img src="/.logo.png">',
+      'src/icons.js': "export const icon = (n) => '/icons/logo-' + n + '.png';",
+    });
+    expect(plan.unused).toEqual([]);
+    expect(plan.dynamicMaybe.map((d) => d.asset)).toEqual(['public/icons/logo-1.png']);
   });
 
   it('does not read lockfiles', async () => {
