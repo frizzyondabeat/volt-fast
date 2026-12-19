@@ -2,6 +2,12 @@
 
 All notable changes to Volt Fast. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2.0.0-beta.2
+
+### Fixed
+
+- **`setup` offered custom React hooks to every project.** Without `--yes`, Vue, Nuxt, Svelte, SvelteKit, Angular and Solid projects were asked "Do you want to include custom hooks?", and answering yes copied React code into `hooks/`. The question is now asked only in React projects (Next.js, Vite + React, React Router, and Astro or other projects that depend on `react`), and it says "custom React hooks".
+
 ## 2.0.0-beta.1
 
 ### Fixed
