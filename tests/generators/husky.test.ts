@@ -53,7 +53,7 @@ describe('generateHuskyConfig', () => {
       ['npm', 'npx --no -- lint-staged --concurrent false'],
       ['pnpm', 'pnpm exec lint-staged --concurrent false'],
       ['yarn', 'yarn lint-staged --concurrent false'],
-      ['bun', 'bunx lint-staged --concurrent false'],
+      ['bun', 'bun x --no-install lint-staged --concurrent false'],
     ])('runs the installed lint-staged with %s', async (pm, command) => {
       const files = await generateHuskyConfig(
         makeOptions({ packageManager: pm, enabledTools: ['eslint', 'husky'], husky: { enablePreCommit: true } })
@@ -83,6 +83,14 @@ describe('generateHuskyConfig', () => {
       expect(lintGlob).toMatch(/^\*\.\{.*ts.*\}$/);
       expect(config[lintGlob]).toBe('eslint --fix');
       expect(config['*']).toBe('prettier --write --ignore-unknown');
+    });
+
+    it.each(['.lintstagedrc.mts', 'lint-staged.config.cts', '.lintstagedrc.ts'])('keeps an existing %s', async (name) => {
+      const dir = project({ [name]: 'export default {}' });
+      const files = await generateHuskyConfig(
+        makeOptions({ projectDir: dir, enabledTools: ['eslint'], husky: { enablePreCommit: true } })
+      );
+      expect(file(files, '.lintstagedrc.json')).toBeUndefined();
     });
 
     it('keeps an existing lint-staged config', async () => {
@@ -146,7 +154,7 @@ describe('generateHuskyConfig', () => {
       ['npm', 'npx --no -- commitlint --edit "$1"'],
       ['pnpm', 'pnpm exec commitlint --edit "$1"'],
       ['yarn', 'yarn commitlint --edit "$1"'],
-      ['bun', 'bunx commitlint --edit "$1"'],
+      ['bun', 'bun x --no-install commitlint --edit "$1"'],
     ])('runs the installed commitlint with %s (never pnpx, which downloads it)', async (pm, command) => {
       const files = await generateHuskyConfig(makeOptions({ packageManager: pm, enabledTools: ['commitlint'] }));
       expect(file(files, '.husky/commit-msg')).toBe(`${command}\n`);
@@ -185,6 +193,9 @@ describe('hook helpers', () => {
     expect(commitTestScript(settings({ runTestsOnCommit: true, testRunner: 'vitest' }), 'generic')).toBe('test:run');
     expect(commitTestScript(settings({ runTestsOnCommit: true, testRunner: 'vitest' }), 'angular')).toBe('test:run');
     expect(commitTestScript(settings({ runTestsOnCommit: true, testRunner: 'cypress' }), 'generic')).toBeNull();
+    expect(commitTestScript(settings({ runTestsOnCommit: true, testRunner: 'jest' }), 'generic')).toBe('test');
+    // The project's own single-run script wins.
+    expect(commitTestScript(settings({ runTestsOnCommit: true, testRunner: 'jest' }), 'generic', { 'test:run': 'jest --ci' })).toBe('test:run');
   });
 });
 
