@@ -14,6 +14,13 @@ All notable changes to Volt Fast. The format follows [Keep a Changelog](https://
 - **Running setup a second time broke ESLint.** The second run added another `import checkFile` to `eslint.config.mjs` ("Identifier 'checkFile' has already been declared"). Setup now leaves a config that already has the filename rule unchanged, and keeps a convention you set there yourself.
 - **Case-only renames were invisible to git on macOS and Windows.** After setup renamed `App.tsx` to `app.tsx`, git kept tracking `App.tsx`, so the first commit failed lint and Linux CI could not resolve `./app`. Renames that change only letter case are now recorded in git, as `git mv` does.
 - **The pre-push hook ran a `build` script that did not exist.** It is skipped, with a warning, when `package.json` has no `build` script.
+- **`scan-assets --fix` could delete images that were in use:**
+  - images in the root of `public/` loaded through a template string (`` `/${name}.png` ``)
+  - URL-encoded references (`/space%20name.png`)
+
+  Template-string images are now kept as *dynamic — needs manual review*, and encoded references count as *used*. An image referenced in other letter case (`/upper.png` for `UPPER.PNG`) is also kept for review instead of being deleted.
+- **A longer filename hid an unused image:** `old-logo.png` in source counted as a use of `logo.png`. Names now match whole.
+- **`scan-assets` and `doctor` slowed down sharply on large projects.** Each asset was searched for in every file. Now every file is read once into an index of the names it mentions. A project with 10,000 images and 20,000 source files scans in under a second, down from over five. Lockfiles are no longer read.
 
 ### Changed
 
