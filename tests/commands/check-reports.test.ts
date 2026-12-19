@@ -60,7 +60,7 @@ describe('buildSetupCheckReport', () => {
         husky: {
           enablePreCommit: true,
           enablePrePush: false,
-          runFormatOnCommit: false,
+          runFormatOnCommit: true,
           runTestsOnCommit: false,
           runBuildOnPush: false,
           testRunner: null,
@@ -77,20 +77,25 @@ describe('buildSetupCheckReport', () => {
       'husky',
       '@commitlint/cli',
       '@commitlint/config-conventional',
+      'lint-staged',
     ]);
     const missingFiles = report.issues
       .filter((i) => i.code === 'SETUP_FILE_MISSING')
       .map((i) => i.file);
     expect(missingFiles).toEqual(
-      expect.arrayContaining(['prettier.config.mjs', 'commitlint.config.mjs', '.husky/pre-commit'])
+      expect.arrayContaining(['prettier.config.mjs', 'commitlint.config.mjs', '.husky/pre-commit', '.lintstagedrc.json'])
     );
     expect(report.issues.map((i) => i.code)).toContain('SETUP_FILENAME_VIOLATION');
   });
 
   it('passes when everything setup would add is already there', async () => {
     const dir = project({
-      'package.json': JSON.stringify({ name: 'x', devDependencies: { husky: '^9.0.0' } }),
-      '.husky/pre-commit': 'pnpm lint\n',
+      'package.json': JSON.stringify({
+        name: 'x',
+        devDependencies: { husky: '^9.0.0', eslint: '^9.0.0', 'lint-staged': '^16.0.0' },
+      }),
+      '.husky/pre-commit': 'pnpm exec lint-staged --concurrent false\n',
+      '.lintstagedrc.json': '{"*.ts":"eslint --fix"}',
     });
 
     const report = await buildSetupCheckReport({
@@ -117,8 +122,12 @@ describe('buildSetupCheckReport', () => {
 
   it('treats a customized config as info, not an issue', async () => {
     const dir = project({
-      'package.json': JSON.stringify({ name: 'x', devDependencies: { husky: '^9.0.0' } }),
-      '.husky/pre-commit': 'pnpm lint\npnpm typecheck\n',
+      'package.json': JSON.stringify({
+        name: 'x',
+        devDependencies: { husky: '^9.0.0', eslint: '^9.0.0', 'lint-staged': '^16.0.0' },
+      }),
+      '.husky/pre-commit': 'pnpm exec lint-staged --concurrent false\npnpm typecheck\n',
+      '.lintstagedrc.json': '{"*.ts":"eslint --fix"}',
     });
 
     const report = await buildSetupCheckReport({

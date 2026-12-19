@@ -85,5 +85,31 @@ describe('MCP server over stdio', () => {
     expect(text).toMatch(message);
     expect(text).not.toContain('"framework"');
   });
+
+  it('plans lint-staged and the hook commands for the project it inspects (regression)', () => {
+    const dir = project({ 'package.json': JSON.stringify({ name: 'x', devDependencies: { eslint: '^9' } }) });
+    const response = JSON.parse(
+      callTool('plan_setup', {
+        projectDir: dir,
+        tools: ['husky'],
+        settings: {
+          huskySettings: {
+            enablePreCommit: true,
+            enablePrePush: false,
+            runFormatOnCommit: false,
+            runTestsOnCommit: true,
+            runBuildOnPush: false,
+            testRunner: 'vitest',
+          },
+        },
+      }).at(-1)!
+    );
+    const plan = JSON.parse(response.result.content[0].text);
+    const text = JSON.stringify(plan);
+    expect(text).toContain('lint-staged');
+    expect(text).toContain('run test:run');
+    // The hook runs test:run, which this project does not have yet.
+    expect(text).toContain('\\"test:run\\": \\"vitest run\\"');
+  });
 });
 

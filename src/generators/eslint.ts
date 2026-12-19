@@ -84,13 +84,51 @@ function findConfigArray(sourceFile: SourceFile): ArrayLiteralExpression | null 
   return null;
 }
 
+/** What an existing config already does with eslint-plugin-check-file,
+ * read from its syntax tree so comments do not count: whether it sets the
+ * filename rule (and to which convention), and the name it imports or
+ * requires the plugin under. */
+export function inspectCheckFile(
+  text: string,
+  fileName = 'eslint.config.mjs'
+): { hasRule: boolean; pluginBinding: string | null; configuredConvention: string | null } {
+  const project = new Project({ useInMemoryFileSystem: true });
+  const sourceFile = project.createSourceFile(fileName, text, { overwrite: true });
+  let pluginBinding: string | null = null;
+  for (const decl of sourceFile.getImportDeclarations()) {
+    if (decl.getModuleSpecifierValue() === 'eslint-plugin-check-file') {
+      pluginBinding = decl.getDefaultImport()?.getText() ?? decl.getNamespaceImport()?.getText() ?? pluginBinding;
+    }
+  }
+  for (const decl of sourceFile.getVariableDeclarations()) {
+    const init = decl.getInitializer();
+    if (init && Node.isCallExpression(init) && init.getExpression().getText() === 'require') {
+      const [arg] = init.getArguments();
+      if (arg && Node.isStringLiteral(arg) && arg.getLiteralValue() === 'eslint-plugin-check-file') {
+        pluginBinding = decl.getName();
+      }
+    }
+  }
+  let hasRule = false;
+  let configuredConvention: string | null = null;
+  sourceFile.forEachDescendant((node) => {
+    if (!Node.isPropertyAssignment(node)) return;
+    const name = node.getNameNode();
+    if (!Node.isStringLiteral(name) || name.getLiteralValue() !== 'check-file/filename-naming-convention') return;
+    hasRule = true;
+    const match = /['"]\*\*\/\*['"]\s*:\s*['"]([A-Z_]+)['"]/.exec(node.getInitializer()?.getText() ?? '');
+    configuredConvention = match?.[1] ?? configuredConvention;
+  });
+  return { hasRule, pluginBinding, configuredConvention };
+}
+
 /** The filename-convention rule, skipping files whose names the framework
  * requires (routes, special files), which `fix-filenames` never renames. */
-function checkFileEntry(convention: FilenameConvention, protectedGlobs: string[]): string {
+function checkFileEntry(convention: FilenameConvention, protectedGlobs: string[], binding = 'checkFile'): string {
   const ignores = protectedGlobs.length > 0
     ? `ignores: [${protectedGlobs.map((glob) => `'${glob}'`).join(', ')}], `
     : '';
-  return `{ ${ignores}plugins: { 'check-file': checkFile }, rules: { 'check-file/filename-naming-convention': ['error', { '**/*': '${convention}' }, { ignoreMiddleExtensions: true }] } }`;
+  return `{ ${ignores}plugins: { 'check-file': ${binding} }, rules: { 'check-file/filename-naming-convention': ['error', { '**/*': '${convention}' }, { ignoreMiddleExtensions: true }] } }`;
 }
 
 export async function generateEslintConfig(
@@ -130,18 +168,34 @@ export async function generateEslintConfig(
     const importStatement = (name: string, pkg: string): string =>
       isCjs ? `const ${name} = require('${pkg}');` : `import ${name} from '${pkg}';`;
 
-    const newImports: string[] = [
-      importStatement('checkFile', 'eslint-plugin-check-file'),
-    ];
-    const newEntries: string[] = [checkFileEntry(convention, resolveFramework(detectedTools).protectedGlobs)];
+    // Match by package name, not import text: the file may use other quotes
+    // or names (a second setup run reads back our own Prettier-formatted
+    // output, with double quotes).
+    const newImports: string[] = [];
+    const newEntries: string[] = [];
+    const { hasRule, pluginBinding, configuredConvention } = inspectCheckFile(existing, fullPath);
+    if (hasRule) {
+      if (configuredConvention && configuredConvention !== convention) {
+        consola.warn(
+          `${existingFlat} already enforces ${configuredConvention} filenames; keeping it. Edit the check-file rule to switch to ${convention}.`
+        );
+      }
+    } else if (pluginBinding) {
+      consola.warn(
+        `${existingFlat} already loads eslint-plugin-check-file without its filename rule; add the rule by hand:\n${checkFileEntry(convention, resolveFramework(detectedTools).protectedGlobs, pluginBinding)}`
+      );
+    } else {
+      newImports.push(importStatement('checkFile', 'eslint-plugin-check-file'));
+      newEntries.push(checkFileEntry(convention, resolveFramework(detectedTools).protectedGlobs));
+    }
     if (hasPrettier && !existing.includes('eslint-config-prettier')) {
       newImports.unshift(importStatement('prettierConfig', 'eslint-config-prettier'));
       newEntries.push('prettierConfig');
     }
+    if (newEntries.length === 0) return [];
 
-    const missingImports = newImports.filter((imp) => !existing.includes(imp));
-    if (missingImports.length > 0) {
-      existing = `${missingImports.join('\n')}\n${existing}`;
+    if (newImports.length > 0) {
+      existing = `${newImports.join('\n')}\n${existing}`;
     }
 
     // AST-based injection (not a regex/text splice) so it survives whatever

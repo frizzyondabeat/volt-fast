@@ -2,7 +2,7 @@ import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { generateEslintConfig, isCommonJsConfigFile } from '../../src/generators/eslint.js';
+import { generateEslintConfig, inspectCheckFile, isCommonJsConfigFile } from '../../src/generators/eslint.js';
 import type { GeneratorOptions } from '../../src/generators/types.js';
 
 let tmpDir: string | undefined;
@@ -220,6 +220,53 @@ export default eslintConfig;
     expect(content).toContain('nextVitals');
     expect(content).toContain("globalIgnores([\".next/**\"])");
     expect(content).toContain('export default eslintConfig');
+  });
+
+  it('is a no-op when run on its own output a second time (regression: the second run added a duplicate `import checkFile`, which crashes ESLint)', async () => {
+    const dir = makeTmpDir();
+    await writeExisting(
+      dir,
+      'eslint.config.mjs',
+      `import js from '@eslint/js';\n\nexport default [\n  js.configs.recommended,\n];\n`
+    );
+
+    const [[name, first]] = await generateEslintConfig(makeOptions({ projectDir: dir, enabledTools: ['eslint', 'prettier'] }));
+    await fs.writeFile(path.join(dir, name), first);
+    const second = await generateEslintConfig(makeOptions({ projectDir: dir, enabledTools: ['eslint', 'prettier'] }));
+
+    expect(second).toEqual([]);
+    expect(first.match(/eslint-plugin-check-file/g)).toHaveLength(1);
+  });
+
+  it('does not mistake a commented-out rule or import for a configured one', async () => {
+    const dir = makeTmpDir();
+    await writeExisting(
+      dir,
+      'eslint.config.mjs',
+      `// import checkFile from 'eslint-plugin-check-file';\n// TODO: check-file/filename-naming-convention\nexport default [];\n`
+    );
+
+    const [[, content]] = await generateEslintConfig(makeOptions({ projectDir: dir }));
+    expect(content).toMatch(/^import checkFile from "eslint-plugin-check-file";/m);
+    expect(content).toMatch(/"check-file\/filename-naming-convention": \[/);
+  });
+
+  it('reports the plugin under the name the config imports it as', () => {
+    const found = inspectCheckFile(`import cf from 'eslint-plugin-check-file';\nexport default [{ plugins: { 'check-file': cf } }];\n`);
+    expect(found).toEqual({ hasRule: false, pluginBinding: 'cf', configuredConvention: null });
+    const cjs = inspectCheckFile(`const fileRules = require('eslint-plugin-check-file');\nmodule.exports = [];\n`, 'eslint.config.cjs');
+    expect(cjs.pluginBinding).toBe('fileRules');
+  });
+
+  it('keeps a check-file rule the project already has, even under another convention', async () => {
+    const dir = makeTmpDir();
+    await writeExisting(
+      dir,
+      'eslint.config.mjs',
+      `import cf from "eslint-plugin-check-file";\n\nexport default [\n  { plugins: { "check-file": cf }, rules: { "check-file/filename-naming-convention": ["error", { "**/*": "PASCAL_CASE" }] } },\n];\n`
+    );
+
+    expect(await generateEslintConfig(makeOptions({ projectDir: dir }))).toEqual([]);
   });
 
   it('injects into a CJS config array wrapped in a helper call (module.exports = defineConfig([...]))', async () => {

@@ -64,6 +64,17 @@ export function computeAssetScanPlan(
   const sourceOriginal: { asset: string; keptBecause: string[] }[] = [];
   const dynamicMaybe: { asset: string; matchedIn: string[] }[] = [];
 
+  // Referenced assets grouped by folder and stem, for the sibling check.
+  const referencedByStem = new Map<string, string[]>();
+  for (const asset of assets) {
+    if (!(usage.get(asset)?.directHitFiles.length)) continue;
+    const { dir, stem } = dirAndStem(asset);
+    const key = `${dir}\0${stem}`;
+    const group = referencedByStem.get(key);
+    if (group) group.push(asset);
+    else referencedByStem.set(key, [asset]);
+  }
+
   for (const asset of assets) {
     const info = usage.get(asset);
     if ((info && info.directHitFiles.length > 0) || isImplicitlyRequested(asset)) {
@@ -72,13 +83,7 @@ export function computeAssetScanPlan(
     }
 
     const { dir, stem } = dirAndStem(asset);
-    const referencedSiblings = assets.filter((other) => {
-      if (other === asset) return false;
-      const otherInfo = dirAndStem(other);
-      if (otherInfo.dir !== dir || otherInfo.stem !== stem) return false;
-      const otherUsage = usage.get(other);
-      return !!otherUsage && otherUsage.directHitFiles.length > 0;
-    });
+    const referencedSiblings = referencedByStem.get(`${dir}\0${stem}`) ?? [];
 
     if (referencedSiblings.length > 0) {
       sourceOriginal.push({ asset, keptBecause: referencedSiblings });
@@ -96,17 +101,100 @@ export function computeAssetScanPlan(
   return { used, unused, sourceOriginal, dynamicMaybe };
 }
 
+/** Lockfiles are huge and never reference assets. */
+const SKIPPED_SOURCE_FILES = /(^|\/)(package-lock|npm-shrinkwrap|composer)\.json$/;
+
+/** A run of filename characters: letters and digits in any script, and
+ * `_ @ % + ~ . -` and spaces. A reference is the end of such a run, so
+ * `old-logo.png` is not `logo.png` and `hero.png.webp` is not `hero.png`. */
+const NAME_RUN = /[\p{L}\p{N}\p{M}_@%+~. -]+/gu;
+
+/** How many space-separated words back a name may start: `space name.png`
+ * and `the logo.png` must both index, without quadratic work on prose. */
+const MAX_WORDS_PER_NAME = 6;
+
+/** A path built at runtime that may name any asset under `prefix` (URL
+ * path, no leading slash) ending in `extension` (null: any). */
+type DynamicPattern = { prefix: string; extension: string | null };
+
+/** Pure: the filenames `content` mentions with an asset extension. In
+ * each run of filename characters, every space-separated word ending in an
+ * asset extension adds itself and the phrases of up to six words ending
+ * with it: a name with spaces is ambiguous in prose, so all candidates
+ * count. Names are also added
+ * decoded (`space%20name.png` is `space name.png`). Leading dots are kept
+ * (`/.logo.png`); `./` and `../` end at the slash, so they never reach a
+ * name. */
+export function referencedNames(content: string, assetExtensions: readonly string[]): Set<string> {
+  const exts = new Set(assetExtensions.map((ext) => ext.replace(/^\./, '').toLowerCase()));
+  const names = new Set<string>();
+  const add = (name: string) => {
+    names.add(name);
+    if (name.includes('%')) {
+      try {
+        names.add(decodeURIComponent(name));
+      } catch {
+        // Not valid percent-encoding: keep the name as written.
+      }
+    }
+  };
+  for (const [run] of content.matchAll(NAME_RUN)) {
+    if (!run.includes('.')) continue;
+    const words = run.split(' ');
+    for (let end = 0; end < words.length; end++) {
+      // A sentence may end right after a name: `see logo.png.`
+      const last = words[end].replace(/\.+$/, '');
+      const dot = last.lastIndexOf('.');
+      if (dot === -1 || !exts.has(last.slice(dot + 1).toLowerCase())) continue;
+      for (let start = Math.max(0, end - MAX_WORDS_PER_NAME + 1); start <= end; start++) {
+        const name = [...words.slice(start, end), last].join(' ').trim();
+        if (name && !/^\.\.?$/.test(name)) add(name);
+      }
+    }
+  }
+  return names;
+}
+
+/** Pure: paths `content` builds at runtime that could name assets:
+ * template strings (`/icons/${name}.svg`, `/${file}`) and concatenations
+ * (`'/icons/' + name`, `'/icons/logo-' + n + '.png'`). Only the static
+ * start of the path is known. */
+export function dynamicPatterns(content: string, assetExtensions: readonly string[]): DynamicPattern[] {
+  const extSet = new Set(assetExtensions.map((ext) => ext.replace(/^\./, '').toLowerCase()));
+  const patterns: DynamicPattern[] = [];
+  const add = (rawPrefix: string, rawSuffix: string) => {
+    const ext = /\.(\w+)(?:[?#].*)?$/.exec(rawSuffix)?.[1]?.toLowerCase() ?? null;
+    if (ext !== null && !extSet.has(ext)) return;
+    // Only path-like starts: `/`, `./`, `icons/`, `logo-` before an
+    // asset extension; not prose.
+    if (!/^[\w./@-]*$/.test(rawPrefix) || (!rawPrefix.includes('/') && ext === null)) return;
+    patterns.push({ prefix: rawPrefix.replace(/^(\.{0,2}\/)+/, ''), extension: ext });
+  };
+  for (const [, body] of content.matchAll(/`([^`]*)`/g)) {
+    const first = body.indexOf('${');
+    if (first === -1) continue;
+    add(body.slice(0, first), body.slice(body.lastIndexOf('}') + 1));
+  }
+  // `'<prefix>' + …`, with the last quoted piece of the same expression as
+  // the suffix when there is one: `'/icons/logo-' + n + '.png'`.
+  for (const [, , prefix, rest] of content.matchAll(/(['"])([\w./@-]*)\1\s*\+([^;\n]*)/g)) {
+    const suffix = [...rest.matchAll(/\+\s*(['"])([^'"\n]*)\1/g)].at(-1)?.[2] ?? '';
+    add(prefix, suffix);
+  }
+  return patterns;
+}
+
 /** Impure: one walk over `projectDir` (assets + source extensions together,
  * so results share a root and `--fix` can delete by the same relative
  * path source scanning matched against), partitioned into asset files
- * (under `assetDirs`) and source files (everything else, content read and
- * scanned). For each asset: a direct hit is any source file whose content
- * contains the asset's basename; a dynamic hit is a source file whose
- * content contains the asset's directory (relative to its matched asset
- * dir — i.e. the URL path a browser/CSS would use, not the disk path) and
- * also looks like it builds paths at runtime (a template-literal backtick
- * or `.replace(`). `ponytail:` basename/dir substring matching, not AST —
- * upgrade to real parsing if false positive/negative rate proves too high. */
+ * (under `assetDirs`) and source files (everything else). Each source file
+ * is read once, into the asset filenames it mentions and the paths it
+ * builds at runtime. For each asset:
+ * - a direct hit is a source file naming its basename exactly;
+ * - a dynamic hit (kept, for review by hand) is a source file naming it in
+ *   other letter case (a broken reference on a case-sensitive server), a
+ *   runtime path that could produce its URL, or its folder in a file that
+ *   builds paths (a template string or `.replace(`). */
 export async function gatherAssetUsage(
   projectDir: string,
   assetDirs: string[],
@@ -128,15 +216,41 @@ export async function gatherAssetUsage(
     const ext = path.posix.extname(file).slice(1).toLowerCase();
     if (underAssetDir(file) && assetExtSet.has(ext)) {
       assets.push(file);
-    } else {
+    } else if (!SKIPPED_SOURCE_FILES.test(file)) {
       sourceFiles.push(file);
     }
   }
 
-  const contents = new Map<string, string>();
+  // name -> files naming it; lower-cased name -> files, for case mismatches.
+  const byName = new Map<string, Set<string>>();
+  const byLowerName = new Map<string, Set<string>>();
+  const dynamic: { file: string; pattern: DynamicPattern }[] = [];
+  const buildsPaths: { file: string; content: string }[] = [];
+  const index = (map: Map<string, Set<string>>, key: string, file: string) => {
+    const files = map.get(key);
+    if (files) files.add(file);
+    else map.set(key, new Set([file]));
+  };
   for (const file of sourceFiles) {
-    contents.set(file, await fs.readFile(path.join(projectDir, file), 'utf-8'));
+    const content = await fs.readFile(path.join(projectDir, file), 'utf-8');
+    for (const name of referencedNames(content, assetExtensions)) {
+      index(byName, name, file);
+      index(byLowerName, name.toLowerCase(), file);
+    }
+    for (const pattern of dynamicPatterns(content, assetExtensions)) dynamic.push({ file, pattern });
+    if (content.includes('`') || content.includes('.replace(')) buildsPaths.push({ file, content });
   }
+
+  // Assets share a few folders: search the path-building files once per folder.
+  const filesNamingDir = new Map<string, string[]>();
+  const filesNaming = (urlDir: string): string[] => {
+    let files = filesNamingDir.get(urlDir);
+    if (!files) {
+      files = buildsPaths.filter(({ content }) => content.includes(urlDir)).map(({ file }) => file);
+      filesNamingDir.set(urlDir, files);
+    }
+    return files;
+  };
 
   const usage = new Map<string, AssetUsage>();
   for (const asset of assets) {
@@ -144,20 +258,21 @@ export async function gatherAssetUsage(
     const matchedAssetDir = underAssetDir(asset)!;
     const urlPath = asset.slice(matchedAssetDir.length + 1);
     const urlDir = path.posix.dirname(urlPath);
+    const ext = path.posix.extname(asset).slice(1).toLowerCase();
 
-    const directHitFiles: string[] = [];
-    const dynamicHitFiles: string[] = [];
-    for (const [file, content] of contents) {
-      if (content.includes(basename)) {
-        directHitFiles.push(file);
-        continue;
+    const directHitFiles = [...(byName.get(basename) ?? [])];
+    const dynamicHits = new Set<string>();
+    if (directHitFiles.length === 0) {
+      for (const file of byLowerName.get(basename.toLowerCase()) ?? []) dynamicHits.add(file);
+      for (const { file, pattern } of dynamic) {
+        if (urlPath.startsWith(pattern.prefix) && (pattern.extension === null || pattern.extension === ext)) {
+          dynamicHits.add(file);
+        }
       }
-      if (urlDir !== '.' && content.includes(urlDir) && (content.includes('`') || content.includes('.replace('))) {
-        dynamicHitFiles.push(file);
-      }
+      if (urlDir !== '.') for (const file of filesNaming(urlDir)) dynamicHits.add(file);
     }
 
-    usage.set(asset, { assetPath: asset, directHitFiles, dynamicHitFiles });
+    usage.set(asset, { assetPath: asset, directHitFiles, dynamicHitFiles: [...dynamicHits] });
   }
 
   return { assets, usage };

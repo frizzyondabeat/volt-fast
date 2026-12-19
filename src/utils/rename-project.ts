@@ -1,3 +1,4 @@
+import { execa } from 'execa';
 import fs from 'fs-extra';
 import path from 'path';
 import { Node, Project, SyntaxKind, ts } from 'ts-morph';
@@ -313,7 +314,57 @@ export async function applyRenamePlan(
       await fs.move(fromAbs, tempAbs);
       await fs.move(tempAbs, toAbs);
     }
+    const unrecorded = await recordCaseOnlyRenamesInGit(
+      projectDir,
+      renames.filter((r) => isCaseOnlyRename(path.resolve(projectDir, r.from), path.resolve(projectDir, r.to)))
+    );
+    for (const rename of unrecorded) {
+      manualCheckNeeded.push(
+        `git still tracks ${rename.from}: record the rename with "git rm --cached -- ${rename.from} && git add -- ${rename.to}"`
+      );
+    }
   }
 
   return { applied, manualCheckNeeded, usedTsconfig };
+}
+
+/**
+ * Git on a case-insensitive filesystem (macOS, Windows: core.ignorecase)
+ * does not notice `Card.tsx` becoming `card.tsx`: it keeps tracking the old
+ * name, so the rename never reaches the repo and imports of `./card` break
+ * on Linux CI. Record each such rename in the index as `git mv` does: move
+ * the index entry, keeping its staged blob and mode, so staged and unstaged
+ * edits stay as they were. Paths are literal (`src/[id]/Card.tsx` is not a
+ * glob), and the old entry is removed only once the new one is in place.
+ * Returns the renames it could not record; outside a git repo, or for
+ * untracked files, there is nothing to record.
+ */
+export async function recordCaseOnlyRenamesInGit(
+  projectDir: string,
+  renames: readonly FileRename[]
+): Promise<FileRename[]> {
+  if (renames.length === 0) return [];
+  const git = (args: string[]) => execa('git', ['--literal-pathspecs', ...args], { cwd: projectDir, reject: false });
+  // Index paths are relative to the repo root, which may be above
+  // projectDir; git gives projectDir's place in it (`apps/web/`), which
+  // stays right when a symlink (macOS /var -> /private/var) is involved.
+  const where = await git(['rev-parse', '--show-toplevel', '--show-prefix']);
+  if (where.exitCode !== 0) return [];
+  const [repoRoot, prefix = ''] = where.stdout.split('\n');
+  const failed: FileRename[] = [];
+  for (const rename of renames) {
+    const fromPath = `${prefix}${rename.from}`;
+    const toPath = `${prefix}${rename.to}`;
+    const entry = await execa('git', ['--literal-pathspecs', 'ls-files', '--stage', '--', fromPath], { cwd: repoRoot, reject: false });
+    // "<mode> <blob> <stage>\t<path>" — exactly this path, or untracked.
+    const line = entry.stdout.split('\n').find((l) => l.split('\t')[1] === fromPath);
+    if (!line) continue;
+    const [mode, blob] = line.split(/\s+/);
+    const added = await execa('git', ['update-index', '--add', '--cacheinfo', `${mode},${blob},${toPath}`], { cwd: repoRoot, reject: false });
+    const removed = added.exitCode === 0
+      ? await execa('git', ['update-index', '--force-remove', '--', fromPath], { cwd: repoRoot, reject: false })
+      : added;
+    if (removed.exitCode !== 0) failed.push(rename);
+  }
+  return failed;
 }
