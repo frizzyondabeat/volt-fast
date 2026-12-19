@@ -152,6 +152,31 @@ describe('buildSetupCheckReport', () => {
   });
 });
 
+describe('buildSetupCheckReport ESLint major', () => {
+  it('reports an Astro project still on ESLint 9, which setup would upgrade to 10', async () => {
+    const dir = project({
+      'package.json': JSON.stringify({
+        name: 'x',
+        dependencies: { astro: '^5.0.0' },
+        devDependencies: { eslint: '^9.39.0', '@eslint/js': '^9.39.0', 'eslint-plugin-astro': '^3.2.0', 'eslint-plugin-check-file': '^3.3.0' },
+      }),
+    });
+    const report = await buildSetupCheckReport({
+      projectDir: dir,
+      tools: ['eslint'],
+      detected: ['astro'],
+      settings: { filenameConvention: 'KEBAB_CASE' },
+      packageManager: 'npm',
+    });
+    const wrong = report.issues.filter((i) => i.code === 'SETUP_DEPENDENCY_WRONG_MAJOR');
+    expect(wrong.map((i) => i.message)).toEqual([
+      'eslint 9 is installed; setup needs eslint 10.',
+      '@eslint/js 9 is installed; setup needs @eslint/js 10.',
+    ]);
+    expect(wrong[0].fix).toBe('npm add -D eslint@^10');
+  });
+});
+
 describe('buildFixFilenamesReport', () => {
   it('lists each violation and conflict without renaming anything', async () => {
     const dir = project({

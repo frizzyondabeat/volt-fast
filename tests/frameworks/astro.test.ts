@@ -103,8 +103,35 @@ describe('Astro ESLint', () => {
     );
   });
 
-  it('adds the React rules for React islands', () => {
-    expect(calculateDependencies(['eslint'], ['astro', 'react'])).toContain('eslint-plugin-react-hooks@^7.1');
+  it('installs ESLint 10, which every eslint-plugin-astro release requires (regression)', () => {
+    // npm refused the whole install (ERESOLVE) with eslint@^9.
+    const deps = calculateDependencies(['eslint'], ['astro', 'typescript']);
+    expect(deps).toEqual(expect.arrayContaining(['eslint@^10', '@eslint/js@^10']));
+    expect(deps).not.toContain('eslint@^9');
+    expect(deps).not.toContain('@eslint/js@^9');
+  });
+
+  it('gives React islands the Hooks rules, not eslint-plugin-react (no ESLint 10 support)', async () => {
+    const deps = calculateDependencies(['eslint'], ['astro', 'react']);
+    expect(deps).toContain('eslint-plugin-react-hooks@^7.1');
+    expect(deps.some((d) => d.startsWith('eslint-plugin-react@'))).toBe(false);
+    const [[, content]] = await generateEslintConfig({
+      enabledTools: ['eslint'],
+      detectedTools: ['astro', 'vite', 'typescript', 'react'],
+      packageManager: 'npm',
+      projectDir: makeProject({}),
+      settings: {},
+    });
+    expect(content).toContain('reactHooksPlugin.configs.flat["recommended-latest"]');
+    // Without eslint-plugin-react's preset, .jsx needs JSX parsing turned on.
+    expect(content).toMatch(/files: \["\*\*\/\*\.jsx"\],\s*languageOptions: \{ parserOptions: \{ ecmaFeatures: \{ jsx: true \} \} \}/);
+    expect(content).not.toContain('eslint-plugin-react"');
+  });
+
+  it('leaves other frameworks on ESLint 9', () => {
+    for (const tools of [['nextjs', 'react'], ['vite', 'react'], ['vue'], ['sveltekit'], ['angular']]) {
+      expect(calculateDependencies(['eslint'], tools)).toContain('eslint@^9');
+    }
   });
 });
 

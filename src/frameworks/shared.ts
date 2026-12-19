@@ -301,6 +301,22 @@ export default defineConfig(async (env) =>
 }
 
 /** React rules shared by every React framework. */
+/** The React Hooks rules alone, for projects on ESLint 10, which
+ * eslint-plugin-react does not support. */
+export function reactHooksEslint(): EslintContribution {
+  return {
+    packages: ['eslint-plugin-react-hooks@^7.1'],
+    imports: ["import reactHooksPlugin from 'eslint-plugin-react-hooks';"],
+    entries: [
+      "reactHooksPlugin.configs.flat['recommended-latest']",
+      // eslint-plugin-react's preset turns JSX parsing on; without it,
+      // plain-JavaScript projects (no typescript-eslint parser) cannot
+      // parse .jsx files at all.
+      "{ files: ['**/*.jsx'], languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } } }",
+    ],
+  };
+}
+
 export function reactEslint(): EslintContribution {
   return {
     packages: [

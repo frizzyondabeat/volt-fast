@@ -228,6 +228,15 @@ export const checkEslint: Check = async (ctx) => {
       message: `Several ESLint configs found (${configs.join(', ')}); only one is used.`,
     });
   }
+  if (has(ctx, 'astro') && major !== null && major < 10) {
+    findings.push({
+      code: 'ESLINT_ASTRO_NEEDS_10',
+      severity: 'warn',
+      message: `eslint-plugin-astro requires ESLint 10, but ESLint ${major} is installed.`,
+      file: 'package.json',
+      fix: 'volt-fast setup . --yes --tools eslint',
+    });
+  }
   if (flat.length === 0 && major !== null && major >= 9) {
     findings.push({
       code: 'ESLINT_LEGACY_CONFIG',

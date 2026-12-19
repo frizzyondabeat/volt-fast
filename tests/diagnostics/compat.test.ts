@@ -46,6 +46,14 @@ describe('setupBlockers', () => {
     expect(codes(ctx({ rootEntries: new Set(['package.json', file]) }), ['eslint'])).toEqual(['SETUP_ESLINT_LEGACY_CONFIG']);
   });
 
+  it('blocks ESLint setup in Astro projects that still have eslint-plugin-react (needs ESLint 10)', () => {
+    const astroReact = ctx({ allDeps: { astro: '^5', 'eslint-plugin-react': '^7.37' } });
+    expect(codes(astroReact, ['eslint'])).toEqual(['SETUP_ESLINT_REACT_PLUGIN_ASTRO']);
+    expect(codes(astroReact, ['prettier'])).toEqual([]);
+    expect(codes(ctx({ allDeps: { astro: '^5', 'eslint-plugin-react-hooks': '^7.1' } }), ['eslint'])).toEqual([]);
+    expect(codes(ctx({ allDeps: { next: '^16', 'eslint-plugin-react': '^7.37' } }), ['eslint'])).toEqual([]);
+  });
+
   it('blocks ESLint setup over an "eslintConfig" key in package.json', () => {
     expect(codes(ctx({ pkg: { eslintConfig: {} } as ProjectContext['pkg'] }), ['eslint'])).toEqual(['SETUP_ESLINT_LEGACY_CONFIG']);
   });
