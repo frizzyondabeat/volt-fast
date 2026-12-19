@@ -104,6 +104,15 @@ export function shadcnSupported(framework: FrameworkAdapter, detectedTools: read
   return framework.shadcn.supported && (!framework.shadcn.requiresReact || detectedTools.includes('react'));
 }
 
+/**
+ * Whether the project renders with React: a React framework, or a UI-neutral
+ * one (Astro, unknown projects) that depends on react. The custom hooks
+ * template is React code, so it is only offered here.
+ */
+export function usesReact(framework: FrameworkAdapter, detectedTools: readonly string[]): boolean {
+  return framework.ui === 'react' || (framework.ui === null && detectedTools.includes('react'));
+}
+
 /** Throws a UsageError when `framework` has no setup for `runner`. */
 export function assertRunnerSupported(framework: FrameworkAdapter, runner: TestRunner): void {
   if (!framework.test.runners.includes(runner)) {

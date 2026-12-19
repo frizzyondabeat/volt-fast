@@ -59,7 +59,7 @@ import { eslintTypescriptBlocker } from './src/diagnostics/compat.js';
 import { loadProjectContext } from './src/diagnostics/project-context.js';
 import { detectPackageManager, detectProject } from './src/utils/detect-project.js';
 import { resolveTailwindCssPath } from './src/utils/find-config.js';
-import { assertRunnerSupported, shadcnSupported } from './src/frameworks/index.js';
+import { assertRunnerSupported, shadcnSupported, usesReact } from './src/frameworks/index.js';
 import { loadImportAliases } from './src/utils/import-aliases.js';
 import { applyRenamePlan } from './src/utils/rename-project.js';
 import { calculateTestDependencies, testScripts } from './src/utils/test-deps.js';
@@ -359,7 +359,7 @@ async function promptTools(): Promise<string[] | symbol> {
 }
 
 async function promptCustomHooks(): Promise<boolean | symbol> {
-  return await confirm({ message: 'Do you want to include custom hooks?' });
+  return await confirm({ message: 'Do you want to include custom React hooks?' });
 }
 
 async function promptFilenameConvention(): Promise<
@@ -713,9 +713,9 @@ Continue?`,
         }
       }
 
-      // --- Custom hooks ---
+      // --- Custom hooks (React code, so React projects only) ---
       let includeHooks = false;
-      if (!yes) {
+      if (!yes && usesReact(framework, detected)) {
         const includeHooksResult = await promptCustomHooks();
         handlePromptCancel(includeHooksResult);
         includeHooks = includeHooksResult as boolean;

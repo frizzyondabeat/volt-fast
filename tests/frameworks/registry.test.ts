@@ -11,6 +11,7 @@ import {
   resolveFramework,
   sourceExtensionsFor,
   TEST_RUNNERS,
+  usesReact,
   type FrameworkAdapter,
 } from '../../src/frameworks/index.js';
 import { generateEslintConfig } from '../../src/generators/eslint.js';
@@ -263,5 +264,27 @@ describe('framework-driven generation', () => {
     const dir = makeProject({ 'app/globals.css': 'body {}' });
     expect(await resolveTailwindCssPath(dir, ['nextjs'])).toBe('./app/globals.css');
     expect(await resolveTailwindCssPath(makeProject({}), ['nextjs'])).toBe('./src/app/globals.css');
+  });
+});
+
+describe('usesReact (custom React hooks are only offered to React projects)', () => {
+  it.each([
+    ['nextjs', ['nextjs', 'react'], true],
+    ['vite', ['vite', 'react'], true],
+    ['react-router', ['react-router', 'react'], true],
+    ['astro', ['astro', 'react'], true],
+    ['astro', ['astro'], false],
+    ['generic', ['react'], true],
+    ['generic', [], false],
+    ['vite-generic', ['vite-generic', 'vite'], false],
+    ['vue', ['vue', 'vite'], false],
+    ['nuxt', ['nuxt', 'vue'], false],
+    ['sveltekit', ['sveltekit', 'svelte'], false],
+    ['angular', ['angular'], false],
+    ['solid', ['solid', 'vite'], false],
+    // A stray react dependency does not make a Vue project a React one.
+    ['vue', ['vue', 'vite', 'react'], false],
+  ] as const)('%s with %j -> %s', (id, detected, expected) => {
+    expect(usesReact(getFramework(id), detected)).toBe(expected);
   });
 });

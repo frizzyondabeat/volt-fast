@@ -123,6 +123,38 @@ describe('non-interactive behavior', () => {
   });
 });
 
+describe('custom React hooks prompt', () => {
+  // Without --yes and without a terminal, any prompt fails with exit 2 and
+  // names itself. With the directory and tools given, the hooks question is
+  // the only prompt left, so a clean dry run proves it was skipped.
+  const args = ['setup', '.', '--tools', 'prettier', '--dry-run'];
+
+  it.each([
+    ['Vue', { dependencies: { vue: '^3' }, devDependencies: { vite: '^7' } }],
+    ['SvelteKit', { devDependencies: { '@sveltejs/kit': '^2', svelte: '^5' } }],
+    ['a project with no UI framework', {}],
+  ])('is skipped in %s', (_name, pkg) => {
+    const dir = project({ 'package.json': JSON.stringify({ name: 'x', ...pkg }) });
+    const { code, stderr } = run(args, dir);
+    expect(stderr).not.toMatch(/Cannot prompt/);
+    expect(code).toBe(0);
+    expect(fs.existsSync(path.join(dir, 'hooks'))).toBe(false);
+  });
+
+  it('is still asked in a React project', () => {
+    const dir = project({
+      'package.json': JSON.stringify({
+        name: 'x',
+        dependencies: { react: '^19', 'react-dom': '^19' },
+        devDependencies: { vite: '^7' },
+      }),
+    });
+    const { code, stderr } = run(args, dir);
+    expect(code).toBe(2);
+    expect(stderr).toMatch(/Cannot prompt \("Do you want to include custom React hooks\?"\)/);
+  });
+});
+
 describe('--check exit codes', () => {
   it('exits 1 when issues are found and 0 once they are fixed', () => {
     const dir = fixture();
