@@ -91,7 +91,7 @@ describe('recordCaseOnlyRenamesInGit', () => {
 
 describe('hasUncommittedChanges', () => {
   it('is false for a clean repo, true after a change, null outside git', async () => {
-    const dir = await repo();
+    const { dir } = await repo();
     expect(await hasUncommittedChanges(dir)).toBe(false);
     fs.outputFileSync(path.join(dir, 'new.ts'), '');
     expect(await hasUncommittedChanges(dir)).toBe(true);
