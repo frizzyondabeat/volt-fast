@@ -6,6 +6,7 @@ import { bgMagenta, black, bold, dim, white } from 'colorette';
 import { Command, CommanderError } from 'commander';
 import consola from 'consola';
 import { execa } from 'execa';
+import { execLocalArgs, prepareWithHusky } from './src/utils/package-manager-commands.js';
 import fs from 'fs-extra';
 import ora from 'ora';
 import path, { dirname } from 'path';
@@ -18,6 +19,7 @@ import {
   generatePrettierConfig,
   generateTailwindConfig,
   generateTestConfig,
+  needsLintStaged,
 } from './src/generators/index.js';
 import type {
   FilenameConvention,
@@ -55,7 +57,7 @@ import {
 } from './src/utils/asset-scan.js';
 import { calculateDependencies } from './src/utils/calculate-deps.js';
 import { scanFilenames } from './src/commands/filename-plan.js';
-import { eslintTypescriptBlocker } from './src/diagnostics/compat.js';
+import { setupBlockers } from './src/diagnostics/compat.js';
 import { loadProjectContext } from './src/diagnostics/project-context.js';
 import { detectPackageManager, detectProject } from './src/utils/detect-project.js';
 import { resolveTailwindCssPath } from './src/utils/find-config.js';
@@ -515,33 +517,40 @@ async function ensurePackageScripts(
   }
 }
 
-// C-2: Run `husky init` to create git hook infrastructure before writing hook files
+/** Adds `husky` to the "prepare" script, keeping one that already exists
+ * (SvelteKit's starter has `svelte-kit sync || echo ''`). */
+async function addHuskyToPrepare(projectDir: string): Promise<void> {
+  const packageJsonPath = path.join(projectDir, 'package.json');
+  const packageJson = await fs.readJSON(packageJsonPath);
+  packageJson.scripts = packageJson.scripts || {};
+  const current: unknown = packageJson.scripts.prepare;
+  const next = prepareWithHusky(typeof current === 'string' ? current : undefined);
+  if (next === current) return;
+  packageJson.scripts.prepare = next;
+  await fs.writeJSON(packageJsonPath, packageJson, { spaces: 2 });
+  consola.success(`Set the "prepare" script to ${bold(`"${next}"`)}.`);
+}
+
+// Set up Husky the way `husky init` does, minus its default `npm test`
+// pre-commit hook (which fails in projects without tests): add the
+// "prepare" script so hooks install for everyone who clones, then run the
+// installed husky binary once to point git at .husky/.
 async function configureHusky(
   projectDir: string,
   pm: string
 ): Promise<void> {
-  const execBin =
-    pm === 'pnpm'
-      ? 'pnpx'
-      : pm === 'yarn'
-        ? 'yarn'
-        : pm === 'bun'
-          ? 'bunx'
-          : 'npx';
+  await addHuskyToPrepare(projectDir);
+  const [bin, ...args] = execLocalArgs(pm, 'husky');
   try {
-    await execa(execBin, ['husky', 'init'], { cwd: projectDir });
-    consola.success('Initialized Husky git hooks.');
-  } catch {
-    try {
-      await execa('git', ['config', 'core.hooksPath', '.husky'], {
-        cwd: projectDir,
-      });
-      consola.success('Configured Git hooks path to .husky.');
-    } catch {
-      consola.warn(
-        'Could not initialize Husky automatically. Run "npx husky init" in your project manually.'
-      );
+    const result = await execa(bin, args, { cwd: projectDir });
+    const output = `${result.stdout}\n${result.stderr}`;
+    if (/can't be found|not a git repository/i.test(output)) {
+      consola.warn('This folder is not a git repository yet; hooks will be installed by "prepare" after git init and your next install.');
+    } else {
+      consola.success('Initialized Husky git hooks.');
     }
+  } catch {
+    consola.warn(`Could not initialize Husky automatically. Run "${execLocalArgs(pm, 'husky').join(' ')}" in your project.`);
   }
 }
 
@@ -615,7 +624,7 @@ const setupCommand = new Command('setup')
       if (!yes && !dryRun) {
         const proceedWithOverride = await confirm({
           message: `Depending on which tools you enable, we will OVERRIDE these files:
-eslint.config.mjs, prettier.config.mjs, commitlint.config.mjs, tailwind CSS entry, .husky/pre-commit, .husky/pre-push, .husky/commit-msg
+eslint.config.mjs, prettier.config.mjs, commitlint.config.mjs, tailwind CSS entry, .lintstagedrc.json, .husky/pre-commit, .husky/pre-push, .husky/commit-msg
 
 Continue?`,
         });
@@ -640,11 +649,11 @@ Continue?`,
       }
 
       const { framework, tools: detected } = await detectProject(resolvedDir);
-      if (!check && selectedTools.includes('eslint')) {
-        // Fail before installing anything: the install would hit a peer
-        // dependency conflict halfway through.
-        const blocker = eslintTypescriptBlocker((await loadProjectContext(resolvedDir)).allDeps);
-        if (blocker) throw new UsageError(blocker);
+      if (!check) {
+        // Fail before installing anything when finishing would leave the
+        // project broken (see setupBlockers). --check reports them instead.
+        const blockers = setupBlockers(await loadProjectContext(resolvedDir), selectedTools);
+        if (blockers.length > 0) throw new UsageError(blockers.map((b) => b.message).join('\n'));
       }
       if (selectedTools.includes('shadcn') && !shadcnSupported(framework, detected)) {
         throw new UsageError(
@@ -725,6 +734,9 @@ Continue?`,
 
       // --- Build dependency list ---
       const extraDeps: string[] = [];
+      if (needsLintStaged(huskySettings, selectedTools, (await loadProjectContext(resolvedDir)).allDeps)) {
+        extraDeps.push('lint-staged');
+      }
       if (huskySettings?.runTestsOnCommit && huskySettings.testRunner) {
         extraDeps.push(
           ...calculateTestDependencies(
@@ -781,6 +793,10 @@ Continue?`,
       }
       if (selectedTools.includes('eslint')) {
         await createFiles('ESLint', generateEslintConfig);
+        // A project's own lint script (Next's `eslint`, Angular's `ng lint`) wins.
+        if (!dryRun && !(await loadProjectContext(resolvedDir)).scripts.lint) {
+          await ensurePackageScripts(resolvedDir, { lint: 'eslint .' });
+        }
       }
       if (selectedTools.includes('commitlint')) {
         await createFiles('Commitlint', generateCommitlintConfig);

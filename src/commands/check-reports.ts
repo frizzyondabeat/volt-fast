@@ -6,7 +6,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import type { Tool } from '../cli/options.js';
 import { checkTestRunner } from '../diagnostics/checks.js';
-import { eslintTypescriptBlocker } from '../diagnostics/compat.js';
+import { setupBlockers } from '../diagnostics/compat.js';
 import { loadProjectContext } from '../diagnostics/project-context.js';
 import { buildReport, type CommandReport, type Finding } from '../diagnostics/types.js';
 import {
@@ -15,6 +15,7 @@ import {
   generateHuskyConfig,
   generatePrettierConfig,
   generateTailwindConfig,
+  needsLintStaged,
 } from '../generators/index.js';
 import type {
   FilenameConvention,
@@ -63,7 +64,10 @@ export async function buildSetupCheckReport(input: {
   const ctx = await loadProjectContext(projectDir);
   const findings: Finding[] = [];
 
-  const wantedDeps = calculateDependencies(tools, detected);
+  const wantedDeps = [
+    ...calculateDependencies(tools, detected),
+    ...(tools.includes('husky') && needsLintStaged(settings.husky, tools, ctx.allDeps) ? ['lint-staged'] : []),
+  ];
   const missingDeps = wantedDeps.filter((spec) => !(packageName(spec) in ctx.allDeps));
   for (const spec of missingDeps) {
     findings.push({
@@ -112,9 +116,8 @@ export async function buildSetupCheckReport(input: {
     }
   }
 
-  const tsBlocker = tools.includes('eslint') ? eslintTypescriptBlocker(ctx.allDeps) : null;
-  if (tsBlocker) {
-    findings.push({ code: 'SETUP_ESLINT_TS_UNSUPPORTED', severity: 'error', message: tsBlocker, file: 'package.json' });
+  for (const blocker of setupBlockers(ctx, tools)) {
+    findings.push({ code: blocker.code, severity: 'error', message: blocker.message, ...(blocker.file ? { file: blocker.file } : {}) });
   }
 
   if (tools.includes('shadcn') && !ctx.rootEntries.has('components.json')) {
