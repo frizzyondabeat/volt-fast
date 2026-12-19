@@ -17,7 +17,7 @@ describe('execLocalCommand', () => {
     ['npm', 'npx --no -- commitlint'],
     ['pnpm', 'pnpm exec commitlint'],
     ['yarn', 'yarn commitlint'],
-    ['bun', 'bunx commitlint'],
+    ['bun', 'bun x --no-install commitlint'],
   ])('%s -> %s', (pm, command) => {
     expect(execLocalCommand(pm, 'commitlint')).toBe(command);
   });
@@ -32,6 +32,9 @@ describe('prepareWithHusky', () => {
     ['svelte-kit sync', 'svelte-kit sync && husky'],
     ["svelte-kit sync || echo ''", "(svelte-kit sync || echo '') && husky"],
     ['nuxt prepare; husky', 'nuxt prepare; husky'],
+    ['npx husky', 'npx husky'],
+    ['echo "Preparing husky hooks"', 'echo "Preparing husky hooks" && husky'],
+    ['husky-like-tool', 'husky-like-tool && husky'],
   ])('%j -> %j', (current, expected) => {
     expect(prepareWithHusky(current)).toBe(expected);
   });

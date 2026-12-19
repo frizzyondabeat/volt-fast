@@ -14,10 +14,15 @@ export const LINT_STAGED_CONFIGS = [
   '.lintstagedrc.mjs',
   '.lintstagedrc.cjs',
   '.lintstagedrc.js',
+  '.lintstagedrc.ts',
+  '.lintstagedrc.mts',
+  '.lintstagedrc.cts',
   'lint-staged.config.mjs',
   'lint-staged.config.cjs',
   'lint-staged.config.js',
   'lint-staged.config.ts',
+  'lint-staged.config.mts',
+  'lint-staged.config.cts',
 ];
 
 const ESLINT_DEFAULT_EXTENSIONS = ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'];
@@ -70,12 +75,19 @@ export function lintStagedConfig(plan: HookPlan, extensions: readonly string[]):
 }
 
 /** The package.json script a pre-commit hook can run tests with, without
- * starting a watcher. Null for Cypress: E2E runs belong in CI. */
-export function commitTestScript(settings: HuskySettings, frameworkId: string): string | null {
+ * starting a watcher: the project's own `test:run`, else the single-run
+ * script setup adds for the runner (`test:run` for Vitest, `test` for
+ * Jest). Null for Cypress: E2E runs belong in CI. */
+export function commitTestScript(
+  settings: HuskySettings,
+  frameworkId: string,
+  projectScripts: Readonly<Record<string, string>> = {}
+): string | null {
   if (!settings.runTestsOnCommit || !settings.testRunner || settings.testRunner === 'cypress') return null;
-  const scripts = testScripts(settings.testRunner, frameworkId as Parameters<typeof testScripts>[1]);
-  if (scripts['test:run']) return 'test:run';
-  return scripts.test ? 'test' : null;
+  if (projectScripts['test:run']) return 'test:run';
+  const defaults = testScripts(settings.testRunner, frameworkId as Parameters<typeof testScripts>[1]);
+  if (defaults['test:run']) return 'test:run';
+  return defaults.test ? 'test' : null;
 }
 
 export async function generateHuskyConfig(
@@ -102,7 +114,7 @@ export async function generateHuskyConfig(
         files.push(['.lintstagedrc.json', `${JSON.stringify(config, null, 2)}\n`]);
       }
     }
-    const testScript = commitTestScript(huskySettings, framework.id);
+    const testScript = commitTestScript(huskySettings, framework.id, ctx.scripts);
     if (testScript) lines.push(runScriptCommand(pm, testScript));
     else if (huskySettings.runTestsOnCommit && huskySettings.testRunner === 'cypress') {
       consola.warn('Cypress runs are too slow for a pre-commit hook; run them in CI instead. Leaving tests out of the hook.');

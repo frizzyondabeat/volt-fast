@@ -10,37 +10,81 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.removeSync(dir);
 });
 
-async function repo(): Promise<string> {
+async function repo(files: Record<string, string> = { 'src/Card.tsx': 'export {}\n' }): Promise<{ dir: string; git: (...args: string[]) => Promise<string> }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'volt-fast-git-'));
   dirs.push(dir);
-  const git = (...args: string[]) => execa('git', args, { cwd: dir });
+  const git = async (...args: string[]) => (await execa('git', args, { cwd: dir })).stdout;
   await git('init', '-q');
   await git('config', 'user.email', 't@example.com');
   await git('config', 'user.name', 't');
   // Behave like macOS/Windows on any OS running the tests.
   await git('config', 'core.ignorecase', 'true');
-  fs.outputFileSync(path.join(dir, 'src/Card.tsx'), 'export {}\n');
+  for (const [file, content] of Object.entries(files)) fs.outputFileSync(path.join(dir, file), content);
   await git('add', '-A');
   await git('commit', '-qm', 'init');
-  return dir;
+  return { dir, git };
+}
+
+/** What a case-insensitive filesystem leaves after a case-only rename. */
+function caseRename(dir: string, from: string, to: string): void {
+  fs.moveSync(path.join(dir, from), path.join(dir, `${to}.tmp`));
+  fs.moveSync(path.join(dir, `${to}.tmp`), path.join(dir, to));
 }
 
 describe('recordCaseOnlyRenamesInGit', () => {
   it('makes git track the new casing of a renamed file', async () => {
-    const dir = await repo();
-    // What a case-insensitive filesystem leaves after the rename.
-    fs.moveSync(path.join(dir, 'src/Card.tsx'), path.join(dir, 'src/tmp.tsx'));
-    fs.moveSync(path.join(dir, 'src/tmp.tsx'), path.join(dir, 'src/card.tsx'));
+    const { dir, git } = await repo();
+    caseRename(dir, 'src/Card.tsx', 'src/card.tsx');
+
+    expect(await recordCaseOnlyRenamesInGit(dir, [{ from: 'src/Card.tsx', to: 'src/card.tsx' }])).toEqual([]);
+
+    expect((await git('ls-files')).split('\n')).toEqual(['src/card.tsx']);
+  });
+
+  it('keeps staged and unstaged edits as they were, like git mv', async () => {
+    const { dir, git } = await repo();
+    fs.writeFileSync(path.join(dir, 'src/Card.tsx'), 'export const staged = 1;\n');
+    await git('add', 'src/Card.tsx');
+    fs.writeFileSync(path.join(dir, 'src/Card.tsx'), 'export const unstaged = 2;\n');
+    caseRename(dir, 'src/Card.tsx', 'src/card.tsx');
 
     await recordCaseOnlyRenamesInGit(dir, [{ from: 'src/Card.tsx', to: 'src/card.tsx' }]);
 
-    const { stdout } = await execa('git', ['ls-files'], { cwd: dir });
-    expect(stdout.split('\n')).toEqual(['src/card.tsx']);
+    expect(await git('show', ':src/card.tsx')).toBe('export const staged = 1;');
+    expect(await git('diff', '--name-only')).toBe('src/card.tsx');
+  });
+
+  it('treats paths literally: brackets are not a glob', async () => {
+    const { dir, git } = await repo({ 'src/[id]/Card.tsx': 'a\n', 'src/i/Card.tsx': 'b\n' });
+    caseRename(dir, 'src/[id]/Card.tsx', 'src/[id]/card.tsx');
+
+    await recordCaseOnlyRenamesInGit(dir, [{ from: 'src/[id]/Card.tsx', to: 'src/[id]/card.tsx' }]);
+
+    expect((await git('ls-files')).split('\n').sort()).toEqual(['src/[id]/card.tsx', 'src/i/Card.tsx']);
+    expect(await git('status', '--porcelain', '--', 'src/i')).toBe('');
+  });
+
+  it('records the rename even when the new name matches an exclude rule', async () => {
+    const { dir, git } = await repo();
+    fs.appendFileSync(path.join(dir, '.git/info/exclude'), 'card.tsx\n');
+    caseRename(dir, 'src/Card.tsx', 'src/card.tsx');
+
+    expect(await recordCaseOnlyRenamesInGit(dir, [{ from: 'src/Card.tsx', to: 'src/card.tsx' }])).toEqual([]);
+    expect(await git('ls-files')).toBe('src/card.tsx');
+  });
+
+  it('works when the project is a folder inside the repo', async () => {
+    const { dir, git } = await repo({ 'apps/web/src/Card.tsx': 'x\n' });
+    caseRename(dir, 'apps/web/src/Card.tsx', 'apps/web/src/card.tsx');
+
+    await recordCaseOnlyRenamesInGit(path.join(dir, 'apps/web'), [{ from: 'src/Card.tsx', to: 'src/card.tsx' }]);
+
+    expect(await git('ls-files')).toBe('apps/web/src/card.tsx');
   });
 
   it('does nothing outside a git repo', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'volt-fast-nogit-'));
     dirs.push(dir);
-    await expect(recordCaseOnlyRenamesInGit(dir, [{ from: 'A.ts', to: 'a.ts' }])).resolves.toBeUndefined();
+    expect(await recordCaseOnlyRenamesInGit(dir, [{ from: 'A.ts', to: 'a.ts' }])).toEqual([]);
   });
 });
