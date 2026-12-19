@@ -1,3 +1,4 @@
+import { execa } from 'execa';
 import fs from 'fs-extra';
 import path from 'path';
 import { Node, Project, SyntaxKind, ts } from 'ts-morph';
@@ -313,7 +314,31 @@ export async function applyRenamePlan(
       await fs.move(fromAbs, tempAbs);
       await fs.move(tempAbs, toAbs);
     }
+    await recordCaseOnlyRenamesInGit(
+      projectDir,
+      renames.filter((r) => isCaseOnlyRename(path.resolve(projectDir, r.from), path.resolve(projectDir, r.to)))
+    );
   }
 
   return { applied, manualCheckNeeded, usedTsconfig };
+}
+
+/**
+ * Git on a case-insensitive filesystem (macOS, Windows: core.ignorecase)
+ * does not notice `Card.tsx` becoming `card.tsx`: it keeps tracking the old
+ * name, so the rename never reaches the repo and imports of `./card` break
+ * on Linux CI. Record each such rename in the index, as `git mv` would.
+ * Outside a git repo, or for untracked files, there is nothing to record.
+ */
+export async function recordCaseOnlyRenamesInGit(projectDir: string, renames: readonly FileRename[]): Promise<void> {
+  if (renames.length === 0) return;
+  const git = (args: string[]) => execa('git', args, { cwd: projectDir, reject: false });
+  const inside = await git(['rev-parse', '--is-inside-work-tree']);
+  if (inside.exitCode !== 0 || inside.stdout.trim() !== 'true') return;
+  for (const rename of renames) {
+    const tracked = await git(['ls-files', '--error-unmatch', '--', rename.from]);
+    if (tracked.exitCode !== 0) continue;
+    await git(['rm', '--cached', '--quiet', '--', rename.from]);
+    await git(['add', '--', rename.to]);
+  }
 }

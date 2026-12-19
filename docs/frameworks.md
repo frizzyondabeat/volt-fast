@@ -75,6 +75,7 @@ Special files only count where the framework looks for them. For Next.js, App Ro
 ### Known limitations
 
 - **pnpm 11+ build approvals.** pnpm refuses to install when a dependency's build script has not been approved (`ERR_PNPM_IGNORED_BUILDS`, common in fresh Nuxt projects for `esbuild`). Volt Fast's installs fail the same way until you run `pnpm approve-builds` or list the packages under `allowBuilds` in `pnpm-workspace.yaml`.
+- **Tailwind 3 and legacy ESLint configs.** `setup` configures Tailwind 4 and ESLint 9 flat config. It refuses to run over Tailwind 3 (upgrade first with `npx @tailwindcss/upgrade`) or over a legacy `.eslintrc*` with no flat config (migrate first with `npx @eslint/migrate-config .eslintrc.json`), because finishing would break the build or your current lint.
 - **TypeScript 7.** typescript-eslint does not support TypeScript 7 yet (its peer range is `<6.1`). `setup --tools eslint` refuses to run on a TypeScript 7 project instead of failing halfway through the install, and `doctor` reports it as `ESLINT_TS_UNSUPPORTED`. Keep your current linter (recent `create-vite` templates use oxlint) or pin `typescript` to `~6`.
 
 ## How it works

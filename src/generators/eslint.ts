@@ -130,18 +130,35 @@ export async function generateEslintConfig(
     const importStatement = (name: string, pkg: string): string =>
       isCjs ? `const ${name} = require('${pkg}');` : `import ${name} from '${pkg}';`;
 
-    const newImports: string[] = [
-      importStatement('checkFile', 'eslint-plugin-check-file'),
-    ];
-    const newEntries: string[] = [checkFileEntry(convention, resolveFramework(detectedTools).protectedGlobs)];
+    // Match by package name, not import text: the file may use other quotes
+    // or names (a second setup run reads back our own Prettier-formatted
+    // output, with double quotes).
+    const newImports: string[] = [];
+    const newEntries: string[] = [];
+    const conventionRule = /check-file\/filename-naming-convention/.test(existing);
+    if (conventionRule) {
+      const configured = /['"]\*\*\/\*['"]\s*:\s*['"]([A-Z_]+)['"]/.exec(existing)?.[1];
+      if (configured && configured !== convention) {
+        consola.warn(
+          `${existingFlat} already enforces ${configured} filenames; keeping it. Edit the check-file rule to switch to ${convention}.`
+        );
+      }
+    } else if (/['"]eslint-plugin-check-file['"]/.test(existing)) {
+      consola.warn(
+        `${existingFlat} already loads eslint-plugin-check-file without its filename rule; add the rule by hand:\n${checkFileEntry(convention, resolveFramework(detectedTools).protectedGlobs)}`
+      );
+    } else {
+      newImports.push(importStatement('checkFile', 'eslint-plugin-check-file'));
+      newEntries.push(checkFileEntry(convention, resolveFramework(detectedTools).protectedGlobs));
+    }
     if (hasPrettier && !existing.includes('eslint-config-prettier')) {
       newImports.unshift(importStatement('prettierConfig', 'eslint-config-prettier'));
       newEntries.push('prettierConfig');
     }
+    if (newEntries.length === 0) return [];
 
-    const missingImports = newImports.filter((imp) => !existing.includes(imp));
-    if (missingImports.length > 0) {
-      existing = `${missingImports.join('\n')}\n${existing}`;
+    if (newImports.length > 0) {
+      existing = `${newImports.join('\n')}\n${existing}`;
     }
 
     // AST-based injection (not a regex/text splice) so it survives whatever

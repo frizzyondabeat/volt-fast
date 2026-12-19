@@ -2,6 +2,24 @@
 
 All notable changes to Volt Fast. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- **Husky hooks failed every commit for npm users.** The pre-commit hook ran `npm lint` and `npm format:fix`, and the pre-push hook `npm build`; npm rejects all three ("Unknown command"). Hooks now run scripts as `npm run <script>` (`yarn <script>`, `pnpm run`, `bun run`).
+- **The pre-commit hook called a `lint` script setup never added**, so it failed in Astro, Nuxt, Vue and other starters without one, on every package manager. It now runs [lint-staged](https://github.com/lint-staged/lint-staged): ESLint `--fix` on the staged source files, and Prettier when "format on commit" is chosen. Fixes are re-staged, and only staged files are touched (the old format step rewrote the whole repo on every commit without staging the result). An existing lint-staged config is kept, and with nothing to run the hook is not written.
+- **Hooks downloaded their tools on every commit.** The commit-msg hook ran `pnpx commitlint`, which fetches commitlint from the registry instead of using the installed one. Hooks now run installed binaries (`pnpm exec`, `npx --no --`, `yarn`, `bunx`).
+- **Tests on commit started a watcher.** `vitest` without `run` never exits in a terminal. The hook now runs `test:run`. Cypress is left out of the hook (too slow; run it in CI), with a warning.
+- **Hooks were not installed for anyone who cloned the repo.** Setup now adds `husky` to the `prepare` script, keeping an existing one (SvelteKit's `svelte-kit sync`), instead of running `husky init`, which also wrote a default `npm test` hook.
+- **Running setup a second time broke ESLint.** The second run added another `import checkFile` to `eslint.config.mjs` ("Identifier 'checkFile' has already been declared"). Setup now leaves a config that already has the filename rule unchanged, and keeps a convention you set there yourself.
+- **Case-only renames were invisible to git on macOS and Windows.** After setup renamed `App.tsx` to `app.tsx`, git kept tracking `App.tsx`, so the first commit failed lint and Linux CI could not resolve `./app`. Renames that change only letter case are now recorded in git, as `git mv` does.
+- **The pre-push hook ran a `build` script that did not exist.** It is skipped, with a warning, when `package.json` has no `build` script.
+
+### Changed
+
+- **`setup` stops before installing anything (exit 2) when finishing would leave the project broken:** no `package.json` (it used to create one, and `node_modules`, in whatever folder it ran in), an invalid one, ESLint over a legacy `.eslintrc*`, or Tailwind CSS over Tailwind 3. `setup --check` reports the same cases as errors.
+- `setup` with Husky installs `lint-staged` when the pre-commit hook lints or formats.
+
 ## 2.0.0-beta.2
 
 ### Fixed

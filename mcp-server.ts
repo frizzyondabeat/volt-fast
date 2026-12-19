@@ -11,8 +11,10 @@ import {
   generatePrettierConfig,
   generateTailwindConfig,
   generateTestConfig,
+  needsLintStaged,
 } from './src/generators/index.js';
 import { runDoctor } from './src/diagnostics/doctor.js';
+import { loadProjectContext } from './src/diagnostics/project-context.js';
 import type { GeneratorOptions, HuskySettings } from './src/generators/types.js';
 import { calculateDependencies } from './src/utils/calculate-deps.js';
 import { FRAMEWORK_IDS } from './src/frameworks/index.js';
@@ -184,6 +186,11 @@ server.registerTool(
         }
       : undefined;
 
+    if (tools.includes('husky')) {
+      const installed = projectDir ? (await loadProjectContext(projectDir)).allDeps : {};
+      if (needsLintStaged(resolvedHusky, tools, installed)) packages.push('lint-staged');
+    }
+
     const genOptions: GeneratorOptions = {
       enabledTools: tools,
       detectedTools: detected,
@@ -212,7 +219,7 @@ server.registerTool(
 
     if (tools.includes('husky')) {
       notes.push(
-        'husky requires initialising git hooks before writing hook files: run `npx husky init` inside the project directory first, then write the .husky/ hook files from the configs above'
+        'husky: add "prepare": "husky" to package.json scripts (keep any existing prepare command: `<existing> && husky`), run the installed husky binary once inside the project (`npx --no -- husky`, `pnpm exec husky`, `yarn husky` or `bunx husky`) so git uses .husky/, then write the .husky/ hook files from the configs above'
       );
     }
 
