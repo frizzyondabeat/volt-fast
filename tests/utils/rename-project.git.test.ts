@@ -3,7 +3,7 @@ import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { recordCaseOnlyRenamesInGit } from '../../src/utils/rename-project.js';
+import { hasUncommittedChanges, recordCaseOnlyRenamesInGit } from '../../src/utils/rename-project.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -42,5 +42,17 @@ describe('recordCaseOnlyRenamesInGit', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'volt-fast-nogit-'));
     dirs.push(dir);
     await expect(recordCaseOnlyRenamesInGit(dir, [{ from: 'A.ts', to: 'a.ts' }])).resolves.toBeUndefined();
+  });
+});
+
+describe('hasUncommittedChanges', () => {
+  it('is false for a clean repo, true after a change, null outside git', async () => {
+    const dir = await repo();
+    expect(await hasUncommittedChanges(dir)).toBe(false);
+    fs.outputFileSync(path.join(dir, 'new.ts'), '');
+    expect(await hasUncommittedChanges(dir)).toBe(true);
+    const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'volt-fast-nogit-'));
+    dirs.push(plain);
+    expect(await hasUncommittedChanges(plain)).toBeNull();
   });
 });

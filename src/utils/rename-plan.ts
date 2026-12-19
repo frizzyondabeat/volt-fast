@@ -11,6 +11,9 @@ export type RenamePlan = {
   conflicts: RenamePlanConflict[];
 };
 
+/** Extensions an import may leave out, so `./x` can mean any of them. */
+const IMPORTABLE_EXT = /\.(tsx?|jsx?|mts|cts|mjs|cjs)$/i;
+
 function toPosix(relPath: string): string {
   return relPath.split(path.sep).join('/');
 }
@@ -72,6 +75,24 @@ export function computeRenamePlan(
       conflicts.push({ targetPath: target, sources });
       for (const source of sources) conflictSources.add(source);
     }
+  }
+
+  // Different files, same import: `MyButton.tsx` -> `my-button.tsx` next to
+  // an existing `my-button.ts` leaves `./my-button` resolving to only one of
+  // them. Flagged when a rename creates the clash, not for pairs the project
+  // already had.
+  const importGroups = new Map<string, typeof targets>();
+  for (const entry of targets) {
+    if (conflictSources.has(entry.source) || !IMPORTABLE_EXT.test(entry.target)) continue;
+    const key = entry.target.replace(IMPORTABLE_EXT, '').toLowerCase();
+    const group = importGroups.get(key);
+    if (group) group.push(entry);
+    else importGroups.set(key, [entry]);
+  }
+  for (const [, group] of importGroups) {
+    if (group.length < 2 || !group.some((entry) => entry.changed)) continue;
+    conflicts.push({ targetPath: group[0].target.replace(IMPORTABLE_EXT, ''), sources: group.map((entry) => entry.source) });
+    for (const entry of group) conflictSources.add(entry.source);
   }
 
   const renames: FileRename[] = [];

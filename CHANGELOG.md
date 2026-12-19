@@ -2,9 +2,11 @@
 
 All notable changes to Volt Fast. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 2.0.0-beta.3
 
-### Fixed
+Fixes from a stress test of 2.0.0-beta.2 on fresh starters: after `setup`, the first commit now passes, and a second `setup` run changes nothing.
+
+### Fixed: setup and git hooks
 
 - **Husky hooks failed every commit for npm users.** The pre-commit hook ran `npm lint` and `npm format:fix`, and the pre-push hook `npm build`; npm rejects all three ("Unknown command"). Hooks now run scripts as `npm run <script>` (`yarn <script>`, `pnpm run`, `bun run`).
 - **The pre-commit hook called a `lint` script setup never added**, so it failed in Astro, Nuxt, Vue and other starters without one, on every package manager. It now runs [lint-staged](https://github.com/lint-staged/lint-staged): ESLint `--fix` on the staged source files, and Prettier when "format on commit" is chosen. Fixes are re-staged, and only staged files are touched (the old format step rewrote the whole repo on every commit without staging the result). An existing lint-staged config is kept, and with nothing to run the hook is not written.
@@ -15,10 +17,19 @@ All notable changes to Volt Fast. The format follows [Keep a Changelog](https://
 - **Case-only renames were invisible to git on macOS and Windows.** After setup renamed `App.tsx` to `app.tsx`, git kept tracking `App.tsx`, so the first commit failed lint and Linux CI could not resolve `./app`. Renames that change only letter case are now recorded in git, as `git mv` does.
 - **The pre-push hook ran a `build` script that did not exist.** It is skipped, with a warning, when `package.json` has no `build` script.
 
+### Fixed: fix-filenames (and setup's rename step)
+
+- **NodeNext imports lost their `.js` extension** (`./lib/DateHelper.js` became `./lib/date-helper`), which breaks the build, and alias imports with `.js` were not rewritten. The extension is kept.
+- **Explicit `.tsx` extensions were dropped**, and `?raw`/`?url` query imports, `vi.mock()`/`jest.mock()`, `require.resolve()` and `new URL('./x', import.meta.url)` paths were not rewritten. They are now, each in its original style.
+- **Paths outside source files were not updated:** `<script src="/src/Main.tsx">` in `index.html`, `main` in `package.json`, `include` in `tsconfig.json`. They are now.
+- **A rename could make an import ambiguous:** `MyButton.tsx` → `my-button.tsx` next to an existing `my-button.ts` left `./my-button` pointing at one of them, and the run reported success. Such renames are now reported as conflicts and skipped.
+- Renames no longer load the project into ts-morph: references are rewritten from the source text, which also makes large renames faster.
+
 ### Changed
 
 - **`setup` stops before installing anything (exit 2) when finishing would leave the project broken:** no `package.json` (it used to create one, and `node_modules`, in whatever folder it ran in), an invalid one, ESLint over a legacy `.eslintrc*`, or Tailwind CSS over Tailwind 3. `setup --check` reports the same cases as errors.
 - `setup` with Husky installs `lint-staged` when the pre-commit hook lints or formats.
+- `fix-filenames` and `setup` warn before renaming when the project has uncommitted changes or is not in git.
 
 ## 2.0.0-beta.2
 
