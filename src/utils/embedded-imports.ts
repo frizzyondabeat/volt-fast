@@ -71,7 +71,9 @@ function rewriteMatches(
   const matched = new Set<string>();
   const next = text.replace(pattern, (match, prefix: string, quote: string, fullSpecifier: string) => {
     // `./Icon.svg?raw`, `./Page.vue#x`: resolve the path, keep the suffix.
-    const suffixAt = fullSpecifier.search(/[?#]/);
+    // From the second character: `#lib/…` is a package.json import alias.
+    const queryAt = fullSpecifier.slice(1).search(/[?#]/);
+    const suffixAt = queryAt === -1 ? -1 : queryAt + 1;
     const specifier = suffixAt === -1 ? fullSpecifier : fullSpecifier.slice(0, suffixAt);
     const suffix = suffixAt === -1 ? '' : fullSpecifier.slice(suffixAt);
     let resolved: string;
@@ -86,10 +88,14 @@ function rewriteMatches(
       resolved = path.resolve(alias.target, specifier.slice(alias.prefix.length));
     }
     let source: string | undefined = renames.has(resolved) ? resolved : undefined;
-    if (!source && !hasExtension(specifier)) {
+    // `./ApiClient.browser` names `ApiClient.browser.ts`: a dot in the
+    // module name is not an extension.
+    let omitted = !hasExtension(specifier);
+    if (!source) {
       for (const from of renames.keys()) {
         if (OMITTABLE_EXT.test(from) && from.replace(OMITTABLE_EXT, '') === resolved) {
           source = from;
+          omitted = true;
           break;
         }
       }
@@ -115,7 +121,7 @@ function rewriteMatches(
       ? `${alias.prefix}${path.relative(alias.target, target).split(path.sep).join('/')}`
       : relativeSpecifier(fileDir, target);
     if (bare) rewritten = rewritten.replace(/^\.\//, '');
-    if (!hasExtension(specifier)) rewritten = rewritten.replace(OMITTABLE_EXT, '');
+    if (omitted) rewritten = rewritten.replace(OMITTABLE_EXT, '');
     changed = true;
     return `${prefix}${quote}${rewritten}${suffix}${quote}`;
   });

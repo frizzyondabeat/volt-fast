@@ -37,7 +37,7 @@ const REFERENCING_FILE = /\.(tsx?|jsx?|mts|cts|mjs|cjs|astro|vue|svelte|css|scss
 const ROOT_PATH_FILE = /^(?:[^/]+\.html|package\.json|tsconfig(?:\.[\w-]+)?\.json|jsconfig\.json|angular\.json)$/i;
 
 /** A quoted path in a root file: `/src/x.ts`, `./src/x.ts` or `src/x.ts`. */
-const ROOT_PATH = /(["'])(\.?\/)?([\w@.-][^"'\s<>]*\.\w+)\1/g;
+const ROOT_PATH = /(["'])(\.?\/)?([\w@.-][^"'\s<>?#]*\.\w+)([?#][^"'\s<>]*)?\1/g;
 
 /** Pure: rewrites quoted paths in a root file (see ROOT_PATH_FILE) that name
  * a renamed file exactly, keeping their `/` or `./` prefix. */
@@ -47,12 +47,12 @@ export function rewriteRootPaths(
   renames: ReadonlyMap<string, string>
 ): { text: string; matched: string[] } {
   const matched = new Set<string>();
-  const next = text.replace(ROOT_PATH, (match, quote: string, prefix: string | undefined, rel: string) => {
+  const next = text.replace(ROOT_PATH, (match, quote: string, prefix: string | undefined, rel: string, suffix: string | undefined) => {
     const from = path.resolve(projectDir, rel);
     const to = renames.get(from);
     if (!to) return match;
     matched.add(from);
-    return `${quote}${prefix ?? ''}${toRelative(projectDir, to)}${quote}`;
+    return `${quote}${prefix ?? ''}${toRelative(projectDir, to)}${suffix ?? ''}${quote}`;
   });
   return { text: next, matched: [...matched] };
 }
@@ -212,7 +212,8 @@ export async function recordCaseOnlyRenamesInGit(
 /** Whether the git work tree containing `dir` has uncommitted changes, or
  * null when `dir` is not inside a git repo. */
 export async function hasUncommittedChanges(dir: string): Promise<boolean | null> {
-  const result = await execa('git', ['status', '--porcelain'], { cwd: dir, reject: false });
+  // Untracked files count whatever status.showUntrackedFiles says.
+  const result = await execa('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: dir, reject: false });
   if (result.exitCode !== 0) return null;
   return result.stdout.trim().length > 0;
 }

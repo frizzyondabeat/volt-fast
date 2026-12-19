@@ -97,6 +97,24 @@ describe('hasUncommittedChanges', () => {
     expect(await hasUncommittedChanges(dir)).toBe(true);
     const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'volt-fast-nogit-'));
     dirs.push(plain);
-    expect(await hasUncommittedChanges(plain)).toBeNull();
+    // Keep git from finding a repo above the temp folder (TMPDIR inside one).
+    const ceiling = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = path.dirname(plain);
+    try {
+      expect(await hasUncommittedChanges(plain)).toBeNull();
+    } finally {
+      if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = ceiling;
+    }
   });
 });
+
+describe('hasUncommittedChanges with untracked files hidden', () => {
+  it('still sees an untracked file when status.showUntrackedFiles=no', async () => {
+    const { dir, git } = await repo();
+    await git('config', 'status.showUntrackedFiles', 'no');
+    fs.outputFileSync(path.join(dir, 'src/MyCard.ts'), '');
+    expect(await hasUncommittedChanges(dir)).toBe(true);
+  });
+});
+

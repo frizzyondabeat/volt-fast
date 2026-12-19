@@ -127,3 +127,12 @@ describe('computeRenamePlan import-path collisions', () => {
     expect(plan.renames).toEqual([{ from: 'src/MyCard.tsx', to: 'src/my-card.tsx' }]);
   });
 });
+
+describe('computeRenamePlan files held back by a conflict', () => {
+  it('checks other renames against the paths conflicting files keep', () => {
+    const plan = computeRenamePlan(['src/MyCard.ts', 'src/my-card.ts', 'src/my_card.tsx'], 'KEBAB_CASE');
+    expect(plan.renames).toEqual([]);
+    expect([...new Set(plan.conflicts.flatMap((c) => c.sources))].sort()).toEqual(['src/MyCard.ts', 'src/my-card.ts', 'src/my_card.tsx']);
+  });
+});
+
