@@ -2,6 +2,15 @@
 
 All notable changes to Volt Fast. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- **Setup wrote a second Prettier config that Prettier ignored** when the project configured Prettier through a `"prettier"` key in `package.json`, `.prettierrc.json5`, `.prettierrc.toml` or a `.mts`/`.cts` config. These are now recognized, and `doctor` uses the same list.
+- **The generated Prettier config used `jsxBracketSameLine`,** which Prettier 3 removed. It now uses `bracketSameLine`.
+- **`doctor` reported "No lockfile found" inside monorepo packages.** It now finds the workspace lockfile in a parent folder, up to the repo root.
+- **The MCP server accepted any folder path.** A folder that did not exist was reported as an empty "generic" project, and a relative path was resolved against the server's own folder instead of the caller's. `projectDir` must now be an absolute path to an existing folder.
+
 ## 2.0.0-beta.2
 
 ### Fixed

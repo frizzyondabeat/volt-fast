@@ -2,7 +2,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import consola from 'consola';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import { z } from 'zod';
 import {
   generateCommitlintConfig,
@@ -66,13 +68,29 @@ const server = new McpServer({
 
 // ─── Tool 1: detect_project ────────────────────────────────────────────────
 
+/** A project directory: absolute (a relative one would resolve against the
+ * server's own working directory, not the caller's) and existing (a typo
+ * would otherwise be reported as an empty "generic" project). */
+const existingDirectory = z
+  .string()
+  .refine((dir) => path.isAbsolute(dir), { message: 'projectDir must be an absolute path' })
+  .refine(
+    (dir) => {
+      try {
+        return fs.statSync(dir).isDirectory();
+      } catch {
+        return false;
+      }
+    },
+    { message: 'projectDir does not exist or is not a directory' }
+  );
+
 server.registerTool(
   'detect_project',
   {
     description: 'Detects the framework, package manager, and installed toolchain for a given project directory. Call this first before plan_setup or plan_test_setup to get accurate auto-detection.',
     inputSchema: {
-      projectDir: z
-        .string()
+      projectDir: existingDirectory
         .describe('Absolute path to the project directory to inspect'),
     },
   },
@@ -126,8 +144,7 @@ server.registerTool(
         .array(z.enum(['tailwind', 'eslint', 'prettier', 'husky', 'commitlint', 'shadcn']))
         .min(1)
         .describe("Tools to configure. Valid values: 'tailwind', 'eslint', 'prettier', 'husky', 'commitlint', 'shadcn'"),
-      projectDir: z
-        .string()
+      projectDir: existingDirectory
         .optional()
         .describe(
           'Absolute path to the project directory. When provided, framework and package manager are auto-detected. Use detect_project first if you need to inspect the project before planning.'
@@ -249,8 +266,7 @@ server.registerTool(
   {
     description: 'Generates an advisory plan for scaffolding a test runner (Vitest, Jest, or Cypress). Returns config file contents, the install command, and package.json scripts to add. The agent is responsible for writing files and running installs. This tool never writes to disk.',
     inputSchema: {
-      projectDir: z
-        .string()
+      projectDir: existingDirectory
         .describe(
           'Absolute path to the project directory. The framework and package manager are auto-detected from config files in this directory.'
         ),
@@ -329,7 +345,7 @@ server.registerTool(
     description:
       'Read-only project health check (same engine as `volt-fast doctor`). Inspects package.json, framework, package manager and lockfiles, TypeScript, ESLint, Prettier, Tailwind, test runner, Husky hooks, dependency declarations, filename-convention violations, and unused static assets. Returns findings with a stable code, severity (error | warn | info | pass), message, optional file, and optional fix. Never writes to disk.',
     inputSchema: {
-      projectDir: z.string().describe('Absolute path to the project directory to inspect'),
+      projectDir: existingDirectory.describe('Absolute path to the project directory to inspect'),
       convention: z
         .enum(['KEBAB_CASE', 'PASCAL_CASE', 'CAMEL_CASE', 'SNAKE_CASE'])
         .optional()

@@ -75,4 +75,15 @@ describe('MCP server over stdio', () => {
     const response = JSON.parse(callTool('detect_project', { projectDir: dir }).at(-1)!);
     expect(JSON.parse(response.result.content[0].text)).toMatchObject({ framework: 'sveltekit', frameworkName: 'SvelteKit' });
   });
+
+  it.each([
+    ['a relative path', 'some/project', /absolute/],
+    ['a folder that does not exist', '/definitely/not/here/volt-fast', /does not exist/],
+  ])('rejects %s instead of planning for an empty project', (_label, projectDir, message) => {
+    const response = JSON.parse(callTool('detect_project', { projectDir }).at(-1)!);
+    const text = JSON.stringify(response);
+    expect(text).toMatch(message);
+    expect(text).not.toContain('"framework"');
+  });
 });
+

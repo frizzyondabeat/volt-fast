@@ -1,4 +1,5 @@
 import fs from 'fs-extra';
+import { PRETTIER_CONFIG_FILES } from '../generators/prettier.js';
 import path from 'path';
 import stripJsonComments from 'strip-json-comments';
 import type { FilenameConvention } from '../generators/types.js';
@@ -90,6 +91,24 @@ const LOCKFILES: Record<string, string> = {
   'bun.lock': 'bun',
 };
 
+/** The nearest lockfile in a folder above `dir`, stopping at the repo root
+ * (a folder with `.git`) or the filesystem root. */
+async function findAncestorLockfile(dir: string): Promise<string | null> {
+  if (await fs.pathExists(path.join(dir, '.git'))) return null;
+  let current = path.dirname(dir);
+  let previous = dir;
+  while (current !== previous) {
+    for (const name of Object.keys(LOCKFILES)) {
+      const candidate = path.join(current, name);
+      if (await fs.pathExists(candidate)) return candidate;
+    }
+    if (await fs.pathExists(path.join(current, '.git'))) return null;
+    previous = current;
+    current = path.dirname(current);
+  }
+  return null;
+}
+
 export const checkPackageManager: Check = async (ctx) => {
   const findings: Finding[] = [];
   const lockfiles = presentFiles(ctx, Object.keys(LOCKFILES));
@@ -113,7 +132,15 @@ export const checkPackageManager: Check = async (ctx) => {
       file: 'package.json',
     });
   }
-  if (lockfiles.length === 0) {
+  // A workspace package has its lockfile at the workspace root.
+  const ancestor = lockfiles.length === 0 ? await findAncestorLockfile(ctx.dir) : null;
+  if (ancestor) {
+    findings.push({
+      code: 'PM_DETECTED',
+      severity: 'pass',
+      message: `Package manager: ${LOCKFILES[path.basename(ancestor)]} (workspace lockfile ${path.relative(ctx.dir, ancestor)})`,
+    });
+  } else if (lockfiles.length === 0) {
     findings.push({
       code: 'PM_NO_LOCKFILE',
       severity: 'info',
@@ -237,11 +264,7 @@ export const checkEslint: Check = async (ctx) => {
   return { findings };
 };
 
-const PRETTIER_CONFIGS = [
-  '.prettierrc', '.prettierrc.json', '.prettierrc.yml', '.prettierrc.yaml', '.prettierrc.json5',
-  '.prettierrc.js', '.prettierrc.cjs', '.prettierrc.mjs', '.prettierrc.ts', '.prettierrc.toml',
-  'prettier.config.js', 'prettier.config.cjs', 'prettier.config.mjs', 'prettier.config.ts',
-];
+const PRETTIER_CONFIGS = PRETTIER_CONFIG_FILES;
 
 export const checkPrettier: Check = async (ctx) => {
   const configs = presentFiles(ctx, PRETTIER_CONFIGS);
