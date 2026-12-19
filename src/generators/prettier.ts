@@ -1,27 +1,53 @@
+import fs from 'fs-extra';
+import path from 'path';
 import consola from 'consola';
 import { resolveFramework } from '../frameworks/index.js';
 import { findExistingConfig } from '../utils/find-config.js';
 import { formatCode } from '../utils/format.js';
 import type { GeneratorOptions } from './types.js';
 
+/** Every file Prettier 3 reads its config from (besides `package.json`'s
+ * "prettier" key). Writing a second config would be silently ignored. */
+export const PRETTIER_CONFIG_FILES = [
+  '.prettierrc',
+  '.prettierrc.json',
+  '.prettierrc.yaml',
+  '.prettierrc.yml',
+  '.prettierrc.json5',
+  '.prettierrc.toml',
+  '.prettierrc.js',
+  '.prettierrc.mjs',
+  '.prettierrc.cjs',
+  '.prettierrc.ts',
+  '.prettierrc.mts',
+  '.prettierrc.cts',
+  'prettier.config.js',
+  'prettier.config.mjs',
+  'prettier.config.cjs',
+  'prettier.config.ts',
+  'prettier.config.mts',
+  'prettier.config.cts',
+];
+
+/** Whether package.json sets `key` to a value Prettier would use: it
+ * ignores a null or empty one. */
+async function packageJsonHasKey(projectDir: string, key: string): Promise<boolean> {
+  try {
+    const pkg = await fs.readJSON(path.join(projectDir, 'package.json'));
+    return pkg !== null && typeof pkg === 'object' && Boolean(pkg[key]);
+  } catch {
+    return false;
+  }
+}
+
 export async function generatePrettierConfig(
   options: GeneratorOptions
 ): Promise<[string, string][]> {
   const { enabledTools, detectedTools, projectDir } = options;
 
-  const existing = await findExistingConfig(projectDir, [
-    'prettier.config.js',
-    'prettier.config.mjs',
-    'prettier.config.cjs',
-    'prettier.config.ts',
-    '.prettierrc.js',
-    '.prettierrc.mjs',
-    '.prettierrc.cjs',
-    '.prettierrc',
-    '.prettierrc.json',
-    '.prettierrc.yaml',
-    '.prettierrc.yml',
-  ]);
+  const existing =
+    (await findExistingConfig(projectDir, PRETTIER_CONFIG_FILES)) ??
+    ((await packageJsonHasKey(projectDir, 'prettier')) ? 'package.json "prettier"' : null);
 
   if (existing) {
     consola.info(
@@ -49,7 +75,7 @@ export async function generatePrettierConfig(
       singleQuote: true,
       trailingComma: "es5",
       bracketSpacing: true,
-      jsxBracketSameLine: false,
+      bracketSameLine: false,
       printWidth: 80,
       tabWidth: 2,
       plugins: [
