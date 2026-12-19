@@ -7,7 +7,7 @@ import path from 'path';
 import type { Tool } from '../cli/options.js';
 import { checkTestRunner } from '../diagnostics/checks.js';
 import { setupBlockers } from '../diagnostics/compat.js';
-import { loadProjectContext } from '../diagnostics/project-context.js';
+import { loadProjectContext, majorVersion } from '../diagnostics/project-context.js';
 import { buildReport, type CommandReport, type Finding } from '../diagnostics/types.js';
 import {
   generateCommitlintConfig,
@@ -74,6 +74,21 @@ export async function buildSetupCheckReport(input: {
       code: 'SETUP_DEPENDENCY_MISSING',
       severity: 'warn',
       message: `${packageName(spec)} is not in package.json.`,
+      file: 'package.json',
+      fix: `${packageManager} add -D ${spec}`,
+    });
+  }
+
+  // `eslint@^10` wanted, `eslint@^9` installed: setup would upgrade it.
+  for (const spec of wantedDeps) {
+    const name = packageName(spec);
+    const wanted = /^\^(\d+)$/.exec(spec.slice(name.length + 1))?.[1];
+    const installed = majorVersion(ctx.allDeps[name]);
+    if (wanted === undefined || installed === null || installed === Number(wanted)) continue;
+    findings.push({
+      code: 'SETUP_DEPENDENCY_WRONG_MAJOR',
+      severity: 'warn',
+      message: `${name} ${installed} is installed; setup needs ${name} ${wanted}.`,
       file: 'package.json',
       fix: `${packageManager} add -D ${spec}`,
     });

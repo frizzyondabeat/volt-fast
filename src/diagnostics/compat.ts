@@ -49,11 +49,23 @@ export function setupBlockers(ctx: ProjectContext, tools: readonly string[]): Se
       blockers.push({
         code: 'SETUP_ESLINT_LEGACY_CONFIG',
         message:
-          `This project uses a legacy ESLint config (${legacy}). Setup installs ESLint 9, which ignores it, so your current lint would stop working. ` +
+          `This project uses a legacy ESLint config (${legacy}). Setup installs flat-config ESLint (9, or 10 for Astro), which ignores it, so your current lint would stop working. ` +
           'Migrate to a flat config first (npx @eslint/migrate-config .eslintrc.json), or leave "eslint" out of --tools.',
         file: legacy.startsWith('package.json') ? 'package.json' : legacy,
       });
     }
+  }
+  if (tools.includes('eslint') && 'astro' in ctx.allDeps && 'eslint-plugin-react' in ctx.allDeps) {
+    // eslint-plugin-astro requires ESLint 10; eslint-plugin-react stops at
+    // ESLint 9 (and crashes on 10). npm refuses the install; pnpm installs
+    // it and lint crashes later.
+    blockers.push({
+      code: 'SETUP_ESLINT_REACT_PLUGIN_ASTRO',
+      message:
+        'Astro projects need ESLint 10 (eslint-plugin-astro requires it), but this project has eslint-plugin-react, which does not support ESLint 10 yet. ' +
+        'Remove eslint-plugin-react and its entries from your ESLint config first (setup adds the React Hooks rules instead), or leave "eslint" out of --tools.',
+      file: 'package.json',
+    });
   }
   if (tools.includes('tailwind')) {
     const major = majorVersion(ctx.allDeps.tailwindcss);

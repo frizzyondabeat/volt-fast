@@ -123,6 +123,8 @@ describe('Astro ESLint', () => {
       settings: {},
     });
     expect(content).toContain('reactHooksPlugin.configs.flat["recommended-latest"]');
+    // Without eslint-plugin-react's preset, .jsx needs JSX parsing turned on.
+    expect(content).toMatch(/files: \["\*\*\/\*\.jsx"\],\s*languageOptions: \{ parserOptions: \{ ecmaFeatures: \{ jsx: true \} \} \}/);
     expect(content).not.toContain('eslint-plugin-react"');
   });
 

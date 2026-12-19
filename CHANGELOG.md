@@ -7,6 +7,9 @@ All notable changes to Volt Fast. The format follows [Keep a Changelog](https://
 ### Fixed
 
 - **`setup` failed on Astro projects that use npm.** Every `eslint-plugin-astro` release requires ESLint 10, but setup installed ESLint 9, and npm refused the install (`ERESOLVE`) before anything was set up. pnpm only warned, so the problem went unnoticed. Astro projects now get ESLint 10 and `@eslint/js` 10. React islands keep the React Hooks rules but not `eslint-plugin-react`, which does not support ESLint 10 yet. Other frameworks are unchanged.
+- **Astro projects that still have `eslint-plugin-react`** (from an earlier setup) can't move to ESLint 10. `setup` now stops before installing anything (exit 2) and says to remove it first.
+- **`setup --check` and `doctor` reported an Astro project on ESLint 9 as healthy.** `--check` now reports a dependency on the wrong major version, and `doctor` warns when an Astro project's ESLint is older than 10.
+- **JavaScript-only React islands could not parse `.jsx` files** without `eslint-plugin-react`'s preset. The generated config now turns JSX parsing on for `.jsx` files.
 
 ## 2.0.0-beta.3
 

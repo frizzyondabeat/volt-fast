@@ -58,6 +58,21 @@ function healthyProject(): string {
   });
 }
 
+describe('runDoctor ESLint major', () => {
+  it('warns when an Astro project is on ESLint 9', async () => {
+    const report = await runDoctor(project({
+      'package.json': { name: 'x', dependencies: { astro: '^5' }, devDependencies: { eslint: '^9.39.0' } },
+      'eslint.config.mjs': 'export default [];',
+    }));
+    expect(codes(report)).toContain('ESLINT_ASTRO_NEEDS_10');
+    const ok = await runDoctor(project({
+      'package.json': { name: 'x', dependencies: { astro: '^5' }, devDependencies: { eslint: '^10.0.0' } },
+      'eslint.config.mjs': 'export default [];',
+    }));
+    expect(codes(ok)).not.toContain('ESLINT_ASTRO_NEEDS_10');
+  });
+});
+
 describe('runDoctor', () => {
   it('reports no issues for a healthy project', async () => {
     const report = await runDoctor(healthyProject());
